@@ -1,116 +1,113 @@
-# Speech Coach: Program Description
+# SpeechCoach: Program Description
 
-*Working draft v0.1*
+*Working draft v0.2*
 
 ## 1. Overview
 
-Speech Coach is a language learning program that listens to a learner speak in their target language, finds mistakes, and suggests improvements. It does not teach through fixed lessons. It analyses what the learner actually said and gives targeted feedback on it.
+SpeechCoach is a language-learning companion for spoken English practice. A learner holds a live voice conversation with an AI partner about a chosen topic or scenario. The partner responds naturally to the learner's meaning and lightly, politely mentions selected language improvements without breaking the flow. A separate dashboard helps the learner reflect on longer-term progress.
+
+The product is defined by this learner experience, not by a prescribed AI provider, model, transcription method, or voice-interaction transport.
 
 ## 2. Goals
 
-- Give the learner fast, specific feedback on real speech.
-- Catch errors (grammar, word choice, pronunciation) and also suggest more natural alternatives for sentences that are correct but awkward.
-- Explain *why* something is wrong so the learner improves, not just corrects.
-- Track recurring mistakes over time.
+- Give learners regular, low-pressure opportunities to speak English in meaningful conversations.
+- Keep the conversation natural while offering selective, supportive language feedback.
+- Adapt feedback to the learner's proficiency level: focus on foundational, high-value issues for beginners and permit more nuanced vocabulary, style, and naturalness guidance for advanced learners.
+- Avoid overwhelming the learner by skipping minor or uncertain issues.
+- End each conversation with useful recap cards.
+- Help learners understand patterns over time through a progress dashboard.
 
 ## 3. Target User
 
-Self-learners at beginner to upper-intermediate level who want speaking practice without a human tutor. Assume one target language and one native language per learner profile in v1.
+Self-learners from beginner to upper-intermediate level who want speaking practice without a human tutor. Version 1 assumes English as the target language and one native language and proficiency level per learner profile.
 
 ## 4. Core Flow
 
-1. **Capture:** The learner speaks (free talk, answering a prompt, or describing a picture/topic). Audio is recorded.
-2. **Transcribe:** Speech-to-text converts audio into text, keeping word-level timestamps and confidence scores.
-3. **Analyse:** The transcript (and audio, for pronunciation) is checked for issues.
-4. **Feedback:** The learner sees their original sentence, the corrected version, and a short explanation for each issue.
-5. **Practice:** The learner can re-say the corrected sentence and get re-checked.
-6. **Log:** Mistakes are saved to the learner's history.
+1. **Choose:** The learner starts a conversation and selects or receives a topic/scenario.
+2. **Converse:** The learner speaks with the AI partner in a live voice interaction.
+3. **Coach lightly:** The AI responds to the learner's meaning, and when useful, adds a brief, polite correction or suggestion before continuing the conversation.
+4. **Recap:** At the end of the conversation, the learner sees summary cards covering key improvements, a strength, and a suggested next focus.
+5. **Reflect:** The dashboard shows activity and longer-term patterns across conversations.
 
-## 5. Analysis Categories
+The product may use turn-based or more continuous voice interaction. That implementation decision is deliberately open; the learner experience must remain conversational in either case.
 
-| Category | What it detects | Example |
+## 5. Feedback Areas
+
+| Area | Purpose | Example |
 | --- | --- | --- |
-| Grammar | Tense, agreement, articles, prepositions, word order | "I goed to school" → "I went to school" |
-| Vocabulary | Wrong word, false friends, repeated or weak words | "very big" → "huge" |
-| Naturalness | Correct but unnatural phrasing, literal translations | Suggest idiomatic alternative |
-| Pronunciation | Mispronounced words or sounds (low-confidence words, phoneme mismatch) | Flag word, show target sound |
-| Fluency | Long pauses, filler words, restarts | "um" count, pause length |
+| Grammar | Help with meaningfully incorrect tense, agreement, articles, prepositions, or word order. | "Yesterday I go" → "Yesterday I went" |
+| Vocabulary | Help with incorrect or unsuitable words. | A false friend or inaccurate word choice |
+| Naturalness | Suggest a more idiomatic phrasing when appropriate for the learner's level. | A literal translation → a common English expression |
+| Communication clarity | Clarify wording when it makes the intended meaning hard to understand. | Ambiguous phrasing → clearer phrasing |
 
-Each issue gets a **severity** (blocks understanding / noticeable / minor polish) so the learner can prioritise.
+Pronunciation and fluency can be considered later, but detailed scoring is not an MVP commitment.
 
-## 6. Feedback Format
+## 6. Feedback Principles
 
-For every issue:
+- Reply to the learner's meaning first; feedback must not replace a natural response.
+- Mention only feedback that is useful, sufficiently reliable, and appropriate to the learner's level.
+- Keep in-conversation feedback brief and friendly; avoid formal error-card language during the conversation.
+- Do not interrupt a learner while they are speaking.
+- Do not correct every small issue. One useful observation is better than a list of corrections.
+- Treat a language correction as distinct from an optional naturalness suggestion.
+- If the system is uncertain about what the learner said, it should avoid presenting a confident correction.
 
-- What you said
-- Suggested version
-- Category and severity
-- One or two sentence explanation
-- Optional: a similar example sentence
+## 7. Product Shape
 
-End each session with a short summary: top 3 issues, one thing done well, and one suggested focus for next time.
+- **Conversation view:** The primary interface, containing the live voice conversation and any brief in-context coaching.
+- **Conversation recap:** Required end-of-conversation cards with selected improvements, a positive observation, and a next focus. The exact card design is changeable.
+- **Dashboard:** A separate page with speaking activity, recurring patterns, strengths, and suggested areas of focus.
+- **Learner profile:** Native language, target language, and proficiency level.
 
-## 7. Suggested Architecture
+The implementation may use any suitable real-time AI capability. The documentation intentionally does not require a particular vendor, model type, speech-recognition service, or text-transcript workflow.
 
-- **Frontend:** Mobile or web app with microphone capture and a feedback view.
-- **Speech-to-text:** Cloud ASR API (or Whisper) returning transcript, timestamps, confidence.
-- **Language analysis:** An LLM prompted to return structured JSON (issues, corrections, explanations, severity), given the learner's level and native language as context.
-- **Pronunciation scoring:** Start with ASR confidence per word; add a dedicated pronunciation assessment service later.
-- **Storage:** Sessions, transcripts, issues, and per-learner mistake stats.
+## 8. Data and Retention Direction
 
-## 8. Data Model (minimal)
+The product needs enough information to produce recap cards and dashboard trends. It must not assume that raw audio or full conversation transcripts are retained. Whether to retain, summarize, or immediately discard raw conversational artifacts is an open privacy, cost, and product decision for solution design.
 
-- **Learner:** native language, target language, level
-- **Session:** date, prompt, audio, transcript
-- **Issue:** session, category, severity, original, suggestion, explanation
-- **Progress:** issue counts by category and recurring patterns over time
+Conceptual records:
+
+- **Learner:** native language, target language, level, feedback preference
+- **Conversation session:** date, topic/scenario, duration, status
+- **Coaching moment:** selected improvement or suggestion shown during a session
+- **Conversation recap:** end-of-session cards
+- **Progress summary:** derived recurring patterns, strengths, activity, and suggested focus
 
 ## 9. MVP Scope
 
 In:
 
-- One target language
-- Record, transcribe, get grammar/vocabulary/naturalness feedback
-- Per-session feedback screen and summary
+- English speaking practice through live AI conversation
+- Topic/scenario selection or suggestion
+- Level-aware, light in-conversation coaching for grammar, vocabulary, naturalness, and communication clarity
+- Required post-conversation recap cards
+- Learner profile and feedback-preference controls
+- Dashboard with conversation activity, recurring patterns, strengths, and suggested focus
+- Provider- and transport-agnostic implementation
 
 Out (later):
 
-- Detailed pronunciation scoring
-- Live conversation mode with real-time correction
-- Spaced repetition drills built from past mistakes
-- Multiple languages and voice-based AI conversation partner
+- Detailed pronunciation or phoneme-level scoring
+- Formal drills and spaced repetition
+- Multiple target languages
+- A requirement to store raw audio or full transcripts
+- Rigid correction-frequency rules, fixed severity labels, or fixed summary-card layouts
 
 ## 10. Key Risks and Open Questions
 
-- **Transcription errors:** ASR often "fixes" learner mistakes silently, hiding the very errors you want to catch. See the mitigation plan below.
-- **Over-correction:** Flagging every minor thing overwhelms learners. Cap feedback per session and sort by severity.
-- **Accuracy of explanations:** LLM feedback can be wrong. Plan a way for users to flag bad corrections.
-- **Latency:** Feedback needs to arrive within a few seconds to feel useful.
-- **Open questions:** 
-Which language(s) first? English 
-Free speech only, or prompted tasks too? Prompted tasks only for now. 
-Real-time or after-the-fact feedback? after-the-fact
-Mobile or web first? mobile
-
-### Mitigating transcription errors
-
-Measure the problem first, then configure and cross-check the ASR so it keeps what the learner actually said.
-
-| Tactic | What it does | Phase |
-| --- | --- | --- |
-| Error preservation test | Record 50-100 sentences with deliberate errors across several accents. Measure the share of errors that survive in the transcript, and use it to compare ASR options. | MVP |
-| Conservative ASR settings | Temperature 0, no previous-text conditioning, no grammatical initial prompt (Whisper). Use verbatim modes where a provider offers them. | MVP |
-| Confidence signals | Pass low-confidence words to the analysis step as "uncertain" instead of treating the transcript as ground truth. | MVP |
-| Transcript confirmation | Show "Here's what I heard" as editable text before analysis, so the learner can catch silent corrections. | MVP |
-| Dual recognition | Run a strong-language-model ASR (Whisper) next to an acoustic-first model (e.g. wav2vec2 CTC). Disagreements suggest a silent correction. | If preservation rate is low |
-| Forced alignment | For read-aloud or repeat-after-me tasks, align the audio to the expected text to see exactly where speech deviated. | Scripted practice only |
-| Learner-speech models | Evaluate or fine-tune on non-native speech datasets (L2-ARCTIC, Speechocean762) and add phoneme-level recognition. | Later |
-
-Known limit: near-identical sounds ("he go" vs "he goes") stay hard to catch with any ASR, so the confirmation step matters most there.
+- **Conversation quality:** The AI must remain a genuinely useful conversation partner, not turn every exchange into a lesson.
+- **Over-correction:** Too much feedback can create anxiety or stop the flow. Feedback needs selective, level-aware judgement.
+- **Incorrect feedback:** The system can misunderstand speech or language context. It needs uncertainty-aware behaviour and a way for learners to flag unhelpful feedback.
+- **Responsiveness:** Delays between learner speech and the AI's reply reduce the feeling of a live conversation.
+- **Progress interpretation:** More detected issues can reflect more speaking, not worse performance. Dashboard measures need careful framing.
+- **Privacy and cost:** The value and trade-offs of retaining audio, transcripts, and detailed conversation data remain undecided.
+- **Open questions:** What learner controls should exist for feedback frequency and directness? What conversation topics launch first? What data, if any, should be retained after a session? Which real-time AI capability best meets quality, latency, and cost needs?
 
 ## 11. Success Metrics
 
-- Drop in recurring mistake types over time
-- Repeat usage (sessions per week)
-- User rating of correction helpfulness
-- Share of flagged corrections users report as wrong
+- Completed live conversations per active learner per week
+- Learner rating of conversation quality and helpfulness of light feedback
+- Learner-reported rate of unhelpful or inaccurate feedback
+- Time to a meaningful AI response after a learner finishes speaking
+- Repeat usage and conversation duration
+- Improvement in selected recurring patterns over time, interpreted alongside amount of speaking

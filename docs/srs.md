@@ -1,218 +1,198 @@
 # SpeechCoach Software Requirements Specification
 
-**Version:** 0.1.2  
+**Version:** 0.2
 **Status:** Draft for Phase 1  
 **Source:** `docs/discovery.md`  
-**Product scope:** MVP
+**Product scope:** Conversational MVP
 
 ## 1. Purpose
 
-SpeechCoach helps self-directed language learners improve spoken English without a human tutor. A learner records a response to a prompt, reviews the transcript the system heard, and receives focused, understandable feedback on what they said. The product prioritizes learning from real speech over fixed lesson sequences.
+SpeechCoach enables self-directed learners to practise spoken English through live voice conversations with an AI partner. The AI responds to the learner's meaning and, when useful, gives brief, polite, level-appropriate language guidance without disrupting the conversation. Afterward, recap cards and a progress dashboard help learners reflect on their development.
+
+This specification defines product behaviour and deliberately does not prescribe a particular AI vendor, model, speech-processing pipeline, transcript format, or voice-interaction protocol.
 
 ## 2. Problem Statement
 
-Learners practicing alone often cannot identify grammar, vocabulary, or unnatural phrasing in their speech, and they lack timely explanations of how to improve. General speech-to-text can also silently normalize learner errors, which can make downstream feedback inaccurate. SpeechCoach must provide fast, limited, actionable feedback while allowing the learner to correct the transcript before it is analysed.
+Learners often lack an available, low-pressure partner for meaningful spoken-English practice. Feedback received after an isolated recording can feel detached from the moment where learning happened, while constant corrections make speaking stressful. SpeechCoach must combine natural conversation with selective, supportive feedback and make longer-term progress visible without assuming that raw conversation content is retained.
 
 ## 3. Product Goals
 
-- Provide specific post-speech feedback based on a learner's own spoken response.
-- Identify grammar, vocabulary, and naturalness improvements, including awkward but technically correct wording.
-- Explain corrections clearly enough for learners to apply them later.
-- Preserve learner control over the transcript used for analysis.
-- Save session issues so recurring patterns can be identified in a future release.
+- Enable regular spoken-English conversation practice without a human tutor.
+- Keep the conversation primary; coaching must be brief, supportive, and secondary to communication.
+- Tailor feedback to the learner's proficiency level and focus on high-value improvements.
+- Provide required end-of-conversation recap cards.
+- Provide a dashboard that makes activity, strengths, and recurring improvement opportunities understandable over time.
+- Remain implementation-agnostic so a suitable real-time AI capability can be selected during solution design.
 
 ## 4. Scope
 
 ### 4.1 MVP In Scope
 
-- Mobile-first experience.
-- English as the single target language.
-- Prompted speaking tasks only.
-- Audio recording and submission.
-- Speech-to-text transcription with word-level timestamps and confidence where the selected provider supports them.
-- Editable transcript confirmation before analysis.
-- After-the-fact feedback for grammar, vocabulary, and naturalness.
-- Per-issue correction, category, severity, and explanation.
-- Per-session summary containing top issues, one positive observation, and a suggested next focus.
-- Persistent storage of learner profiles, sessions, transcripts, issues, and issue history.
+- Mobile-first live voice conversations in English.
+- Learner selection or suggestion of a conversation topic or scenario.
+- AI responses that address the learner's intended meaning and continue the conversation.
+- Light, selective, in-conversation feedback for grammar, vocabulary, naturalness, and communication clarity.
+- Level-dependent feedback: beginner learners receive foundational, high-impact guidance; more advanced learners may receive nuanced vocabulary, style, and naturalness suggestions.
+- A learner-controlled feedback preference, including at least feedback frequency/directness.
+- Required post-conversation recap cards.
+- A dashboard showing speaking activity, recurring patterns, strengths, and a suggested next focus.
+- Storage of the derived information needed for recap cards and dashboard progress.
 
 ### 4.2 Out of Scope
 
-- Detailed pronunciation assessment or phoneme-level scoring.
-- Live conversation or real-time corrections during recording.
-- Spaced-repetition drills.
-- Support for multiple target or native languages per learner.
-- Voice-based AI conversation partner.
-- Forced alignment and read-aloud assessment.
-- Dual-ASR recognition, unless needed after measuring transcription-error preservation.
+- Detailed pronunciation, phoneme-level, or numerical fluency scoring.
+- Formal spaced-repetition drills.
+- Multiple target languages.
+- A mandated method for retaining raw audio, transcripts, or full conversation text.
+- A mandated speech-recognition, language-model, or real-time communication provider.
+- Fixed feedback-category labels, severity values, summary-card formats, or interaction transport.
 
 ## 5. Users and Assumptions
 
 ### 5.1 Primary User
 
-A self-learner from beginner to upper-intermediate level who practices spoken English independently and wants feedback without booking a tutor.
+A beginner to upper-intermediate self-learner who wants conversational English practice without scheduling time with a tutor.
 
 ### 5.2 Learner Profile
 
-Each learner profile shall store one native language, English as the target language, and a proficiency level. The profile data shall be provided to the language-analysis service as context.
+Each learner profile shall store one native language, English as the target language, and a proficiency level. It shall also store the learner's feedback preference. This information shall guide the conversation and feedback experience.
 
 ### 5.3 Operating Assumptions
 
-- Learners complete prompted tasks rather than open-ended live conversations.
-- Feedback is generated after the recording is submitted, not while the learner is speaking.
-- The system can use a cloud automatic speech-recognition (ASR) provider and an LLM-based language-analysis service.
-- A learner must be able to revise the ASR transcript before analysis because it may have changed what they actually said.
+- A conversation session may contain multiple exchanges and may be based on a topic, scenario, or open conversational goal.
+- The product may use turn-based or more continuous voice interaction; the implementation decision is deferred.
+- The system may use raw speech, derived text, or other signals internally, but no particular processing approach is a product requirement.
+- Raw audio and full transcripts are not assumed to be retained. Their retention, summarization, and deletion policy must be decided before production storage is implemented.
 
 ## 6. User Stories
 
 | ID | Priority | User story | Acceptance outcome |
 | --- | --- | --- | --- |
-| US-01 | Must | As a learner, I want to set my native language and English level so feedback suits me. | A profile stores both fields and analysis receives them. |
-| US-02 | Must | As a learner, I want to select a speaking prompt so I know what to respond to. | A prompted task is displayed before recording. |
-| US-03 | Must | As a learner, I want to record and submit one or more spoken responses within a practice session. | Audio is captured and the response is added to a session. |
-| US-04 | Must | As a learner, I want to see what the app heard and edit it before feedback is generated. | The transcript is presented as editable text; analysis uses the confirmed text. |
-| US-05 | Must | As a learner, I want corrections with explanations so I understand how to improve. | Every displayed issue has original text, suggestion, category, severity, and explanation. |
-| US-06 | Must | As a learner, I want a short, prioritized session summary so I know what to practice next. | The feedback screen shows up to three main issues, one strength, and one next focus. |
-| US-07 | Should | As a learner, I want my past issues saved so recurring mistakes can be tracked. | Sessions and issues persist and can support recurring-pattern reporting. |
-| US-08 | Should | As a learner, I want to mark a correction as inaccurate so bad feedback can be reviewed. | Each issue supports learner feedback indicating that the correction is wrong. |
-| US-09 | Could | As a learner, I want to re-say a corrected sentence and get it re-checked. | A follow-up recording may be linked to an issue or session. |
+| US-01 | Must | As a learner, I want to set my native language, English level, and feedback preference so practice suits me. | The profile stores these choices and they affect feedback behaviour. |
+| US-02 | Must | As a learner, I want to choose or receive a topic or scenario so I can begin a relevant conversation. | A conversation can start with a topic, scenario, or open goal. |
+| US-03 | Must | As a learner, I want to speak naturally with an AI partner so I can practise real conversation. | The AI responds to the learner's meaning and continues the exchange. |
+| US-04 | Must | As a learner, I want gentle feedback during a conversation so I can improve without losing the flow. | The system displays selected brief guidance without interrupting speech. |
+| US-05 | Must | As a learner, I want feedback suitable for my level so I am not distracted by concepts beyond my current ability. | Feedback selection and wording reflect the learner's proficiency level. |
+| US-06 | Must | As a learner, I want recap cards after a conversation so I know what went well and what to practise next. | A completed conversation shows selected improvements, a strength, and a next focus. |
+| US-07 | Must | As a learner, I want a dashboard so I can understand my activity and progress over time. | The dashboard displays activity, recurring patterns, strengths, and a suggested focus. |
+| US-08 | Should | As a learner, I want to control how often and how directly I am corrected. | The learner can change feedback preference for future conversations. |
+| US-09 | Should | As a learner, I want to flag feedback that was unhelpful or inaccurate. | A recap or coaching item can be marked as unhelpful or inaccurate. |
 
 ## 7. Functional Requirements
 
-### 7.1 Profile and Prompting
+### 7.1 Profile and Conversation Setup
 
-- **FR-01 (Must):** The system shall create and store a learner profile with native language, target language, and proficiency level.
+- **FR-01 (Must):** The system shall create and store a learner profile with native language, target language, proficiency level, and feedback preference.
 - **FR-02 (Must):** For MVP, the target language shall be English.
-- **FR-03 (Must):** The system shall present a speaking prompt before a learner records a response.
+- **FR-03 (Must):** The system shall let a learner choose, accept, or begin with a conversation topic, scenario, or open goal.
+- **FR-04 (Must):** The system shall start and end a conversation session and support multiple learner and AI exchanges within it.
 
-### 7.2 Recording and Transcription
+### 7.2 Live Conversation
 
-- **FR-04 (Must):** The mobile client shall request microphone access before recording.
-- **FR-05 (Must):** The learner shall be able to start, stop, discard, and submit a recording.
-- **FR-06 (Must):** On submission, the system shall create a response within a practice session and send its audio to the ASR service. An MVP session may contain one response, but the model shall support a session containing multiple prompt-response turns or multiple responses to the same topic.
-- **FR-07 (Must):** The transcription result shall include transcript text and retain word timestamps and confidence scores when available from the ASR provider.
-- **FR-08 (Must):** The system shall identify low-confidence transcript words as uncertain input for language analysis; they shall not be treated as certain learner errors.
+- **FR-05 (Must):** The system shall provide a live voice-conversation experience using an implementation approach selected during solution design.
+- **FR-06 (Must):** The AI shall respond to the learner's intended meaning and continue the conversation with a relevant response or question.
+- **FR-07 (Must):** The system shall not present coaching while the learner is actively speaking.
+- **FR-08 (Must):** The system shall handle an unavailable or failed live interaction with a recoverable user-facing state.
 
-### 7.3 Transcript Confirmation
+### 7.3 In-Conversation Guidance
 
-- **FR-09 (Must):** Before language analysis, the system shall show the learner the transcribed text in an editable form.
-- **FR-10 (Must):** The learner shall be able to confirm the transcript without edits or revise it before continuing.
-- **FR-11 (Must):** The language-analysis request shall use the learner-confirmed transcript as the primary text for feedback, while retaining the original ASR transcript and its uncertainty signals as supporting evidence.
-- **FR-12 (Must):** The session shall retain both the original ASR transcript and the learner-confirmed transcript for quality evaluation.
+- **FR-10 (Must):** The system shall provide brief, polite, selective language guidance during a conversation when it is likely to help the learner.
+- **FR-11 (Must):** The system shall prioritize communication-blocking, recurring, or level-appropriate high-value issues over minor polish.
+- **FR-12 (Must):** The system shall adapt feedback selection, difficulty, and wording to the learner's proficiency level. 
+- **FR-13 (Must):** The system shall distinguish a language correction from an optional naturalness suggestion.
+- **FR-14 (Must):** The system shall use a configurable feedback-frequency/directness preference.
+- **FR-15 (Must):** The system shall avoid a confident correction when its interpretation of the learner's speech or intent is insufficiently reliable.
+- **FR-16 (Should):** The system shall allow a learner to report an in-conversation guidance item as unhelpful or inaccurate.
 
-### 7.4 Feedback Analysis and Display
+### 7.4 Conversation Recap
 
-- **FR-13 (Must):** The language-analysis service shall return structured issue data, not unstructured prose alone.
-- **FR-14 (Must):** The MVP shall analyse grammar, vocabulary, and naturalness.
-- **FR-15 (Must):** Each issue shall include: original wording, suggested wording, category, severity, and a one- or two-sentence explanation.
-- **FR-16 (Should):** An issue may include a similar example sentence.
-- **FR-17 (Must):** Each issue shall include a priority or severity assessment so feedback can be ordered by learner impact. The assessment scheme, labels, and thresholds shall be configurable and decided during solution design.
-- **FR-18 (Must):** The feedback view shall prioritize higher-impact issues and limit displayed corrections per session to avoid overwhelming the learner. The presentation format, ordering rules, and exact MVP cap shall be configurable.
-- **FR-19 (Must):** The system shall distinguish a correction from a naturalness suggestion so correct but awkward phrasing is not presented as an error.
-- **FR-20 (Must):** The system shall present a concise session summary that highlights priority improvements, a positive observation, and a suggested focus for the next session. The exact summary structure and number of items shall be configurable.
-- **FR-21 (Should):** A learner shall be able to report an individual correction as inaccurate.
+- **FR-17 (Must):** When a conversation ends, the system shall display recap cards containing selected improvements, at least one positive observation, and a suggested next focus.
+- **FR-18 (Must):** Recap cards shall be based on the conversation and shall not repeat every issue encountered.
+- **FR-19 (Must):** The recap-card structure, ordering, and amount of detail shall be configurable.
+- **FR-20 (Could):** A learner shall be able to flag a recap item as unhelpful or inaccurate.
 
-### 7.5 Session History and Progress Data
+### 7.5 Dashboard and Progress
 
-- **FR-22 (Must):** The system shall persist each practice session, its response turns, prompts/topics, ASR transcripts, learner-confirmed transcripts, and feedback results. Retention of an audio reference shall be configurable and selected after evaluating storage cost, privacy, diagnostic value, and learner benefit.
-- **FR-23 (Must):** The system shall persist each issue with its associated response turn, category, priority/severity assessment, original wording, suggestion, and explanation.
-- **FR-24 (Should):** The system shall maintain aggregate issue counts by category and recurring pattern to support progress views.
-- **FR-25 (Could):** The learner shall be able to record a retry for a corrected sentence and receive a new analysis.
+- **FR-21 (Must):** The system shall provide a dashboard with conversation activity, recurring language patterns, strengths, and a suggested area of focus.
+- **FR-22 (Must):** Dashboard trends shall be presented with context so more detected issues are not automatically framed as poorer performance when the learner has spoken more.
+- **FR-23 (Should):** The system shall show recent conversation topics or activity history without requiring retention of raw conversational content.
+- **FR-24 (Must):** The system shall store the derived session and feedback information necessary to generate recap cards and dashboard trends.
 
 ## 8. Data Requirements
 
 | Entity | Required fields |
 | --- | --- |
-| Learner | id, nativeLanguage, targetLanguage, proficiencyLevel, createdAt |
-| Prompt | id, text, topic, active |
-| PracticeSession | id, learnerId, topic, startedAt, completedAt, status |
-| ResponseTurn | id, sessionId, promptId, sequenceNumber, recordedAt, audioReference (optional), asrTranscript, confirmedTranscript, status |
-| TranscriptToken | responseTurnId, tokenText, startTime, endTime, confidence, isUncertain |
-| Issue | id, responseTurnId, category, priorityAssessment, originalText, suggestedText, explanation, exampleSentence, feedbackStatus |
-| SessionSummary | sessionId, priorityIssueIds, positiveObservation, nextFocus |
-| ProgressAggregate | learnerId, category, patternKey (TBD), issueCount, lastSeenAt |
+| Learner | id, nativeLanguage, targetLanguage, proficiencyLevel, feedbackPreference, createdAt |
+| ConversationSession | id, learnerId, topicOrScenario, startedAt, endedAt, duration, status |
+| CoachingMoment | id, sessionId, feedbackArea, guidanceSummary, learnerLevelContext, shownAt, learnerFeedbackStatus |
+| ConversationRecap | id, sessionId, selectedImprovementSummaries, positiveObservation, nextFocus |
+| ProgressAggregate | learnerId, activityMeasures, recurringPatternSummary, strengthSummary, suggestedFocus, updatedAt |
 
-`ProgressAggregate` is a derived learner-history summary, not a separate piece of feedback. It supports questions such as “does this learner repeatedly have article errors?” `patternKey` is a future, stable identifier for a recurring error pattern; its definition is intentionally deferred until the progress-design work. Audio references are optional; the implementation and retention decision are deferred to solution design.
+`ProgressAggregate` is a derived learner-history summary used by the dashboard. It is not a raw event log or a separate correction. The exact implementation of recurring patterns is deferred to solution design.
+
+Raw audio, full transcripts, and turn-level content are intentionally absent from this required model. If any are retained, Phase 2 must define their learner value, retention duration, access controls, deletion behaviour, privacy implications, and storage cost.
 
 ## 9. Non-Functional Requirements
 
-- **NFR-01 Performance:** Feedback should be available within a few seconds after a learner confirms the transcript; the Phase 2 design shall set a measurable target and error budget.
-- **NFR-02 Usability:** The recording, confirmation, and feedback flow shall be usable on a mobile-sized screen without requiring desktop interaction.
-- **NFR-03 Clarity:** Feedback explanations shall use language appropriate to the learner's stated proficiency level.
-- **NFR-04 Reliability:** A failed transcription or analysis request shall show a recoverable error state and preserve the recording/session when possible.
-- **NFR-05 Data integrity:** Confirmed transcripts and their associated feedback must remain associated with the correct session and learner.
-- **NFR-06 Privacy:** Audio, transcripts, learner profiles, and feedback history shall be accessible only to the associated learner and authorized system services.
-- **NFR-07 Observability:** The system shall record transcription and analysis failures, latency, and learner reports of inaccurate corrections.
+- **NFR-01 Responsiveness:** The live interaction shall respond promptly enough to feel conversational. Phase 2 shall set measurable responsiveness targets suitable for the selected approach.
+- **NFR-02 Usability:** The conversation, recap, and dashboard shall be usable on a mobile-sized screen.
+- **NFR-03 Clarity:** In-conversation guidance and recap wording shall be understandable at the learner's stated proficiency level.
+- **NFR-04 Conversation quality:** Feedback shall preserve conversational flow and avoid a tone that feels punitive, repetitive, or like a formal test.
+- **NFR-05 Reliability:** A failed or interrupted interaction shall provide a recoverable state without falsely recording a completed session.
+- **NFR-06 Privacy:** Derived learner data, recaps, and dashboard data shall be accessible only to the associated learner and authorized system services.
+- **NFR-07 Data minimization:** The system shall not retain raw conversational artifacts unless a retention purpose and policy have been approved.
+- **NFR-08 Observability:** The system shall record interaction failures, responsiveness, feedback display rates, and learner reports of unhelpful feedback.
 
 ## 10. Business Rules
 
-- BR-01: A response turn cannot enter language analysis until its transcript is confirmed by the learner.
-- BR-02: Pronunciation and fluency may be captured as future categories but shall not generate MVP feedback.
-- BR-03: Low ASR confidence is an uncertainty signal, not proof of a speech or grammar error.
-- BR-04: Feedback must prioritize high-impact issues before minor polish.
-- BR-05: The system must preserve a learner's confirmed wording even if it differs from the ASR result.
-- BR-06: Learner transcript edits are important evidence, but are not automatically accepted as proof that the learner’s language use is correct. When the edit, ASR output, and feedback materially conflict, the system shall retain the evidence and may express uncertainty or request clarification rather than suppressing valid feedback.
+- BR-01: Conversation quality takes precedence over correcting every error.
+- BR-02: The system must respond to meaning before or alongside any language guidance.
+- BR-03: The system must not coach a learner while they are actively speaking.
+- BR-04: Feedback must be level-dependent and preference-aware.
+- BR-05: Uncertain interpretation must reduce the likelihood of confident correction.
+- BR-06: A naturalness suggestion must not be presented as a factual error.
+- BR-07: A completed conversation must produce recap cards, subject to recoverable failure handling.
 
-## 11. Transcription-Error Mitigation Requirements
-
-The MVP shall treat error preservation as a product-quality concern because ASR can silently correct learner speech.
-
-- **TR-01:** Before selecting or finalizing the ASR provider, evaluate it with 50–100 recordings containing deliberate learner-like errors across several accents.
-- **TR-02:** Measure the proportion of deliberate errors preserved in the output transcript and use the result to compare ASR options.
-- **TR-03:** Configure ASR conservatively where supported: no grammar-oriented prompt, no previous-text conditioning, and deterministic/low-temperature transcription for Whisper-like providers.
-- **TR-04:** Prefer a provider's verbatim transcription mode where one is available.
-- **TR-05:** Pass low-confidence words to analysis as uncertain context.
-- **TR-06:** The editable transcript confirmation step is mandatory for every analysed MVP session.
-- **TR-07:** If preservation performance is inadequate, Phase 2 shall assess dual recognition using a language-model-heavy ASR and an acoustic-first model; this is not an MVP commitment.
-
-## 12. Success Metrics
+## 11. Success Metrics
 
 | Metric | Definition |
 | --- | --- |
-| Recurring-error reduction | Change over time in issue counts for a learner's repeated error patterns. |
-| Repeat usage | Sessions completed per active learner per week. |
-| Feedback helpfulness | Learner rating of correction usefulness. |
-| Correction accuracy concern rate | Share of displayed corrections learners report as inaccurate. |
-| Error-preservation rate | Share of deliberate test errors retained in the ASR transcript. |
-| Feedback latency | Time from transcript confirmation to feedback display. |
+| Conversation Duration | Completed duration of live conversations per active learner per week. |
+| Repeat usage | Learners returning for another conversation within a defined period. |
+| Conversation quality | Learner rating of whether the interaction felt natural and useful. |
+| Feedback helpfulness | Learner rating of in-conversation guidance and recap cards. |
+| Feedback concern rate | Share of guidance or recap items learners mark as unhelpful or inaccurate. |
+| Responsiveness | Time from learner completion to a meaningful AI response. |
+| Pattern progress | Change in selected recurring patterns over time, interpreted alongside speaking activity. |
 
-Targets and instrumentation details shall be agreed during solution design.
+## 12. Dependencies and Open Decisions
 
-## 13. Dependencies and Constraints
+- A mobile client with microphone and live-interaction support is required.
+- The solution requires a real-time AI capability able to sustain a useful spoken conversation and provide context-aware guidance.
+- The AI provider, model, speech/text processing method, and interaction transport are deliberately unselected.
+- The product team must decide the raw-data retention policy before implementation of production storage.
+- The product team must define initial learner feedback-preference options and the threshold for showing guidance during solution design.
 
-- A mobile client with microphone support is required.
-- The project depends on an ASR service capable of returning a transcript; timestamps and confidences are preferred.
-- The project depends on an LLM or equivalent language-analysis service that can reliably return schema-conformant structured output.
-- The exact technology stack, API providers, authentication method, audio retention policy, and feedback cap are intentionally deferred to Phase 2.
-
-## 14. Risks and Open Decisions
+## 13. Risks
 
 | Item | Impact | Planned response |
 | --- | --- | --- |
-| ASR silently normalizes learner errors | Feedback may analyse words the learner did not say. | Mandatory transcript confirmation, preservation evaluation, confidence handling. |
-| Over-correction | Learners may feel overwhelmed. | Severity ordering and configurable cap. |
-| Incorrect LLM feedback | Learners may receive misleading guidance. | Structured responses, learner reporting, quality monitoring. |
-| Slow response time | The feedback loop feels broken. | Establish latency target and instrument service timings. |
-| Exact error-pattern definition is undecided | Progress tracking may be inconsistent. | Define pattern keys and aggregation logic in component design. |
-| Data retention and deletion rules are undecided | Privacy/compliance implementation cannot be finalized. | Decide policy during solution design before production storage. |
+| Slow interaction | Conversation feels unnatural or fails. | Set and measure responsiveness targets during solution design. |
+| Too much guidance | Learner loses confidence or conversational flow. | Level-aware selection, learner preference, and recap rather than exhaustive correction. |
+| Incorrect interpretation or guidance | Learner receives misleading feedback. | Confidence-aware behaviour, learner reporting, and quality monitoring. |
+| Misleading dashboard interpretation | Learner may think more practice means worse performance. | Contextualize trends with speaking activity and supportive wording. |
+| Raw-data retention is unclear | Privacy, cost, and architecture cannot be finalized. | Define retention/deletion policy before production storage. |
 
-## 15. MVP Acceptance Criteria
+## 14. MVP Acceptance Criteria
 
-The MVP is ready for integration testing when a learner can complete this end-to-end flow on a mobile client:
+The MVP is ready for integration testing when a learner can:
 
-1. Create or use a profile configured for English learning.
-2. View a speaking prompt and record a response.
-3. Submit audio and receive an editable transcript.
-4. Confirm or correct the transcript.
-5. Receive limited, severity-prioritized grammar, vocabulary, and naturalness feedback with explanations.
-6. View a summary with priority issues, a strength, and a next focus.
-7. Have the session and issues stored for later progress analysis.
+1. Create or use an English-learning profile with a proficiency level and feedback preference.
+2. Start a live voice conversation using a selected or suggested topic/scenario.
+3. Exchange multiple conversational turns with an AI partner that responds to meaning.
+4. Receive selective, polite, level-appropriate guidance without being interrupted while speaking.
+5. End the conversation and receive recap cards with selected improvements, a strength, and a next focus.
+6. View dashboard activity, recurring-pattern summaries, strengths, and a suggested focus.
+7. Report an unhelpful or inaccurate guidance/recap item.
 
-The system must also handle transcription or analysis failure with a recoverable user-facing state and must retain the confirmed transcript used for any completed feedback.
-
-## Concerns (self):
-- Should we use an ASR service for transcription and then send the transcription to LLM, or should we use a multi-modal LLM and send the recording to it directly?
-- Would the learner correct their mistakes while reviewing the transcript themselves?
-- Should we use a general purpose LLM for analysis, or something specific for this purpose (grammar/vocabular/naturalness)?
-- How do we balance between ASR-corrected transcription (user said something wrong, ASR correct itself) and incorrect transcription (user said correctly, ASR transcribed incorrectly due to our settings)
-
+The system must show a recoverable state when live interaction fails and must not require raw-audio or transcript retention to deliver the MVP experience.
