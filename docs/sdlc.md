@@ -12,16 +12,16 @@ Complete the general project discovery with the project team. Use the answers to
 ### Phase 2 — Solution Design
 **Typical duration: 30–60 min**
 
-Map the requirements onto the selected architecture. Define the responsibilities of each service or module, the data and API boundaries between them, and the role of any AI components. End with a component structure and clear ownership assignments.
+Design the solution specific architecure, and the system design. Define the responsibilities of each service or module, the data and API boundaries between them, and the role of any AI components. 
 
-**Output:** Updated `architecture.md`, ownership assignments
+**Output:** `architecture.md`, `system-design.md`
 
 ### Phase 3 — Component Design
 **Typical duration: 30–60 min**
 
-Each owner defines their component contract, including endpoints, request and response shapes, data models, and key logic. This design pass creates explicit interfaces so components can be implemented independently.
+Define each component's contract, including endpoints, request and response shapes, data models, and key logic. This design pass creates explicit interfaces so components can be implemented independently.
 
-**Output:** One filled contract per component
+**Output:** `contracts.md` (one filled contract per component )
 
 ### Phase 4 — Implementation
 **Typical duration: Project-dependent**
@@ -65,16 +65,14 @@ Prepare a clear presentation of the problem, solution, architecture, implementat
 
 **Output:** Project presentation and summary
 
-## Standard Phase Sequence
+## SDLC Milestone Checklist
 
-| Order | Phase | Purpose |
-|---|---|---|
-| 1 | Discovery & SRS | Establish the problem and requirements |
-| 2 | Solution Design | Define architecture and responsibilities |
-| 3 | Component Design | Define implementation contracts |
-| 4 | Implementation | Build the components |
-| 5 | Component Testing | Validate individual components |
-| 6 | Integration & System Testing | Validate the complete system |
-| 7 | Refinement | Stabilize the build |
-| 8 | Documentation | Record the completed solution |
-| 9 | Presentation | Communicate the outcomes |
+- [x] Complete discovery and create `srs.md`
+- [ ] Finalize the solution design, architecture, and ownership assignments
+- [ ] Create and approve component contracts
+- [ ] Implement all components and commit working code
+- [ ] Complete passing unit test suites for each component
+- [ ] Integrate the components and complete end-to-end system testing
+- [ ] Stabilize the build and resolve refinement issues
+- [ ] Complete project documentation and the deployable build
+- [ ] Prepare and deliver the project presentation and summary
