@@ -12,7 +12,7 @@ Complete the general project discovery with the project team. Use the answers to
 ### Phase 2 — Solution Design
 **Typical duration: 30–60 min**
 
-Design the solution specific architecure, and the system design. Define the responsibilities of each service or module, the data and API boundaries between them, and the role of any AI components. 
+Design the solution specific architecture, and the system design. Define high-cohesion, low-coupling modules, their responsibilities, the data and API boundaries between them, the role of any AI/infrastructure components, and end-to-end system flows showing how components interact.
 
 **Output:** `architecture.md`, `system-design.md`
 
@@ -21,7 +21,7 @@ Design the solution specific architecure, and the system design. Define the resp
 
 Define each component's contract, including endpoints, request and response shapes, data models, and key logic. This design pass creates explicit interfaces so components can be implemented independently.
 
-**Output:** `contracts.md` (one filled contract per component )
+**Output:** `component-design.md`, `contracts.md`
 
 ### Phase 4 — Implementation
 **Typical duration: Project-dependent**
