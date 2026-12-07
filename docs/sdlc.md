@@ -68,8 +68,8 @@ Prepare a clear presentation of the problem, solution, architecture, implementat
 ## SDLC Milestone Checklist
 
 - [x] Complete discovery and create `srs.md`
-- [ ] Finalize the solution design, architecture, and ownership assignments
-- [ ] Create and approve component contracts
+- [x] Finalize the solution design, architecture.
+- [x] Create and approve component contracts
 - [ ] Implement all components and commit working code
 - [ ] Complete passing unit test suites for each component
 - [ ] Integrate the components and complete end-to-end system testing
