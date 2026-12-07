@@ -1,0 +1,39 @@
+/// In-conversation coaching moment delivered after passing the Coaching Filter.
+class CoachingMoment {
+  const CoachingMoment({
+    required this.id,
+    required this.category,
+    required this.originalText,
+    required this.suggestedText,
+    required this.explanation,
+    this.isFlagged = false,
+  });
+
+  final String id;
+  final String category; // e.g., "correction" | "naturalness"
+  final String originalText;
+  final String suggestedText;
+  final String explanation;
+  final bool isFlagged;
+
+  factory CoachingMoment.fromJson(Map<String, dynamic> json) {
+    return CoachingMoment(
+      id: json['id']?.toString() ?? '',
+      category: json['category']?.toString() ?? 'correction',
+      originalText: json['originalText']?.toString() ?? '',
+      suggestedText: json['suggestedText']?.toString() ?? '',
+      explanation: json['explanation']?.toString() ?? '',
+    );
+  }
+
+  CoachingMoment copyWith({bool? isFlagged}) {
+    return CoachingMoment(
+      id: id,
+      category: category,
+      originalText: originalText,
+      suggestedText: suggestedText,
+      explanation: explanation,
+      isFlagged: isFlagged ?? this.isFlagged,
+    );
+  }
+}
