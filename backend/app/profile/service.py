@@ -101,8 +101,15 @@ def record_feedback_flag(db: Session, learner_id: UUID, req: FeedbackFlagRequest
         db.commit()
         return
 
-    recap = db.get(ConversationRecap, req.target_id)
-    if not recap or recap.session.learner_id != learner_id:
+    recap = db.scalar(
+        select(ConversationRecap)
+        .join(ConversationSession)
+        .where(
+            ConversationSession.id == req.target_id,
+            ConversationSession.learner_id == learner_id,
+        )
+    )
+    if not recap:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Conversation recap not found")
 
 

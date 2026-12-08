@@ -45,7 +45,7 @@ All user-level endpoints require `Authorization: Bearer <JWT>`, with `learnerId`
 - `PATCH /api/profile` — Update `name`, `proficiencyLevel`, `interests`, or `feedbackPreference`.
 - `GET /api/dashboard` — Return `ProgressAggregate` + recent session topics (`FR-23`, no raw transcripts).
 - `POST /api/feedback-flags` — Flag a coaching moment or recap item as unhelpful/inaccurate.
-  - **Request:** `{ targetType: "coaching_moment" | "recap", targetId: UUID, reason?: String }`
+  - **Request:** `{ targetType: "coaching_moment" | "recap", targetId: UUID, reason?: String }`; for a recap, `targetId` is its session ID.
   - **Response (200):** `{ status: "recorded" }`
 
 ## 4. Internal Interface (Called by Conversation Module)

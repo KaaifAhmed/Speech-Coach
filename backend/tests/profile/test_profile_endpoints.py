@@ -58,6 +58,14 @@ def test_register_profile_dashboard_and_feedback_flag():
         end_res = client.post(f"/api/sessions/{session_id}/end", headers=headers)
         assert end_res.status_code == 200
 
+        recap_flag = client.post(
+            "/api/feedback-flags",
+            json={"targetType": "recap", "targetId": session_id},
+            headers=headers,
+        )
+        assert recap_flag.status_code == 200
+        assert recap_flag.json()["status"] == "recorded"
+
         dash = client.get("/api/dashboard", headers=headers)
         assert dash.status_code == 200
         assert dash.json()["progress"]["activityMeasures"]["totalSessions"] == 1
