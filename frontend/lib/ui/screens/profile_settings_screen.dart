@@ -61,8 +61,12 @@ class _ProfileSettingsScreenState extends State<ProfileSettingsScreen> {
             items: const [
               DropdownMenuItem(value: 'beginner', child: Text('Beginner')),
               DropdownMenuItem(
+                  value: 'elementary', child: Text('Elementary')),
+              DropdownMenuItem(
                   value: 'intermediate', child: Text('Intermediate')),
-              DropdownMenuItem(value: 'advanced', child: Text('Advanced')),
+              DropdownMenuItem(
+                  value: 'upper_intermediate',
+                  child: Text('Upper Intermediate')),
             ],
             onChanged: (v) =>
                 setState(() => _proficiencyLevel = v ?? 'intermediate'),

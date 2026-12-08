@@ -1,7 +1,9 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
 import 'package:speech_coach/core/network/api_client.dart';
 import 'package:speech_coach/core/network/ws_client.dart';
 import 'package:speech_coach/models/coaching_moment.dart';
@@ -47,7 +49,33 @@ class _RecordingWsClient extends WsClient {
   }
 }
 
+class _RecordingHttpClient extends http.BaseClient {
+  http.BaseRequest? lastRequest;
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    lastRequest = request;
+    return http.StreamedResponse(Stream.value(utf8.encode('{}')), 200);
+  }
+}
+
 void main() {
+  test('API requests include the configurable ngrok warning header', () async {
+    final authStorage = AuthStorage();
+    final httpClient = _RecordingHttpClient();
+    final apiClient = ApiClient(
+      authStorage: authStorage,
+      httpClient: httpClient,
+    );
+
+    await apiClient.post('/test', includeAuth: false);
+
+    expect(
+      httpClient.lastRequest!.headers['ngrok-skip-browser-warning'],
+      'true',
+    );
+  });
+
   test('Models deserialize from JSON', () {
     final learner = LearnerProfile.fromJson({
       'id': 'l-1',

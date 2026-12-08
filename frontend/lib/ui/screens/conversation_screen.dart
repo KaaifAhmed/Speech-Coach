@@ -134,10 +134,13 @@ class ConversationScreen extends StatelessWidget {
                     ),
                   )
                 : ListView.builder(
+                    reverse: true,
                     padding: const EdgeInsets.symmetric(horizontal: 16),
                     itemCount: session.coachingMoments.length,
                     itemBuilder: (context, index) {
-                      final moment = session.coachingMoments[index];
+                      final moment = session.coachingMoments[
+                        session.coachingMoments.length - 1 - index
+                      ];
                       return CoachingMomentCard(
                         moment: moment,
                         onFlag: () => appState.flagFeedback(

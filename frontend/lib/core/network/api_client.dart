@@ -32,6 +32,9 @@ class ApiClient {
       'Content-Type': 'application/json',
       'Accept': 'application/json',
     };
+    if (ApiConfig.useNgrokSkipBrowserWarning) {
+      headers['ngrok-skip-browser-warning'] = 'true';
+    }
     if (includeAuth) {
       final token = await _authStorage.getToken();
       if (token != null && token.isNotEmpty) {

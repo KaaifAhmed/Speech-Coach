@@ -216,18 +216,19 @@ class AppState extends ChangeNotifier {
     final session = activeSession;
     if (session == null || !session.isUserSpeaking) return;
     await _audio.stopRecording();
-    _ws.sendTurnEnd();
-    if (activeSession?.sessionId != session.sessionId) return;
+    final currentSession = activeSession;
+    if (currentSession?.sessionId != session.sessionId) return;
     // Flush queued coaching moments once user finishes speaking (FR-07, BR-03).
-    activeSession = session.copyWith(
+    activeSession = currentSession!.copyWith(
       isUserSpeaking: false,
       coachingMoments: [
-        ...session.coachingMoments,
-        ...session.queuedCoachingMoments,
+        ...currentSession.coachingMoments,
+        ...currentSession.queuedCoachingMoments,
       ],
       queuedCoachingMoments: const [],
     );
     notifyListeners();
+    _ws.sendTurnEnd();
   }
 
   Future<void> sendAttachedAudio(Uint8List bytes) async {
@@ -363,7 +364,9 @@ class AppState extends ChangeNotifier {
         break;
       case 'coaching_moment':
         final momentJson =
-            event['coachingMoment'] as Map<String, dynamic>? ?? event;
+          event['moment'] as Map<String, dynamic>? ??
+            event['coachingMoment'] as Map<String, dynamic>? ??
+            event;
         final moment = CoachingMoment.fromJson(momentJson);
         if (session.isUserSpeaking) {
           // Queue until user finishes speaking (FR-07, BR-03).

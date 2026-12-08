@@ -19,10 +19,14 @@ class CoachingMoment {
   factory CoachingMoment.fromJson(Map<String, dynamic> json) {
     return CoachingMoment(
       id: json['id']?.toString() ?? '',
-      category: json['category']?.toString() ?? 'correction',
+        category: json['category']?.toString() ??
+          json['guidanceType']?.toString() ??
+          'correction',
       originalText: json['originalText']?.toString() ?? '',
       suggestedText: json['suggestedText']?.toString() ?? '',
-      explanation: json['explanation']?.toString() ?? '',
+        explanation: json['explanation']?.toString() ??
+          json['guidanceSummary']?.toString() ??
+          '',
     );
   }
 

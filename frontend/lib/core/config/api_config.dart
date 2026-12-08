@@ -8,6 +8,11 @@ class ApiConfig {
     defaultValue: 'http://127.0.0.1:9000',
   );
 
+  static const bool useNgrokSkipBrowserWarning = bool.fromEnvironment(
+    'NGROK_SKIP_BROWSER_WARNING',
+    defaultValue: true,
+  );
+
   /// Base WebSocket URL for live conversation sessions.
   static String get wsBaseUrl {
     if (baseUrl.startsWith('https://')) {
