@@ -1,3 +1,4 @@
+import base64
 from uuid import uuid4
 
 import jwt
@@ -16,31 +17,40 @@ def _auth_headers(learner_id: str | None = None) -> dict[str, str]:
 print(_auth_headers())  # This will print the generated auth headers for debugging purposes
 
 def setup_module():
+    settings.voice_provider_mode = "mock"
     Base.metadata.drop_all(bind=engine)
     Base.metadata.create_all(bind=engine)
 
 
 def test_requires_auth():
     with TestClient(app) as client:
-        res = client.get("/api/topics")
+        res = client.get("/api/sessions")
         assert res.status_code == 401
 
 
-def test_topics_and_session_lifecycle():
+def test_sessions_lifecycle_and_turns_history():
     headers = _auth_headers()
     with TestClient(app) as client:
-        topics_res = client.get("/api/topics", headers=headers)
-        assert topics_res.status_code == 200
-        assert "Open conversation" in topics_res.json()["topics"]
-
         create_res = client.post(
             "/api/sessions",
-            json={"topicOrScenario": "Ordering coffee"},
             headers=headers,
         )
         assert create_res.status_code == 201
-        session_id = create_res.json()["id"]
-        assert create_res.json()["status"] == "active"
+        body = create_res.json()
+        session_id = body["id"]
+        assert body["status"] == "active"
+        assert body["greetingText"]
+        assert body["greetingAudioBase64"]
+        assert base64.b64decode(body["greetingAudioBase64"]).startswith(b"RIFF")
+
+        sessions_res = client.get("/api/sessions", headers=headers)
+        assert sessions_res.status_code == 200
+        assert any(s["id"] == session_id for s in sessions_res.json())
+
+        turns_res = client.get(f"/api/sessions/{session_id}/turns", headers=headers)
+        assert turns_res.status_code == 200
+        assert len(turns_res.json()) == 1
+        assert turns_res.json()[0]["role"] == "ai"
 
         end_res = client.post(f"/api/sessions/{session_id}/end", headers=headers)
         assert end_res.status_code == 200

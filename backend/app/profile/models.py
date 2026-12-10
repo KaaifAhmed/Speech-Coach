@@ -21,6 +21,7 @@ class Learner(Base):
     proficiency_level: Mapped[str] = mapped_column(String(32), nullable=False)
     interests: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
     feedback_preference: Mapped[str] = mapped_column(String(32), nullable=False, default="balanced")
+    selected_avatar_id: Mapped[str] = mapped_column(String(64), nullable=False, default="avatar_1")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utc_now)
 
     progress: Mapped["ProgressAggregate | None"] = relationship(

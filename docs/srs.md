@@ -28,8 +28,11 @@ Learners often lack an available, low-pressure partner for meaningful spoken-Eng
 
 ### 4.1 MVP In Scope
 
-- Mobile-first live voice conversations in English.
-- Learner selection or suggestion of a conversation topic or scenario.
+- Mobile-first live voice conversations in English, opening directly on the **Conversation Page** as the main home screen.
+- An **interactive, selectable AI avatar** with animated visual states synchronized to conversational activity, paired with **spoken AI audio** (TTS).
+- Immediate AI avatar greeting and conversational hook on launch/login to get the learner talking right away (replacing manual topic/scenario selection).
+- A **real-time transcription box** at the bottom of the conversation screen showing live user and AI speech.
+- A **top-left hamburger sidebar** containing previous conversations and high-level analytics/progress.
 - AI responses that address the learner's intended meaning and continue the conversation.
 - Light, selective, in-conversation feedback for grammar, vocabulary, naturalness, and communication clarity.
 - Level-dependent feedback: beginner learners receive foundational, high-impact guidance; more advanced learners may receive nuanced vocabulary, style, and naturalness suggestions.
@@ -84,7 +87,9 @@ Each learner profile shall store one native language, English as the target lang
 
 - **FR-01 (Must):** The system shall create and store a learner profile with native language, target language, proficiency level, and feedback preference.
 - **FR-02 (Must):** For MVP, the target language shall be English.
-- **FR-03 (Must):** The system shall let a learner choose, accept, or begin with a conversation topic, scenario, or open goal.
+- **FR-03 (Must):** The main home screen shall be the Conversation Page, where a selectable, animated AI avatar greets and prompts the learner immediately to start speaking (no manual topic-selection step required).
+- **FR-03a (Must):** The AI partner shall speak its responses aloud (TTS) synchronized with the avatar's animated visual state, and display a real-time transcription box at the bottom of the screen for both user and AI speech.
+- **FR-03b (Must):** A top-left hamburger menu shall open a sidebar displaying previous conversations and high-level analytics.
 - **FR-04 (Must):** The system shall start and end a conversation session and support multiple learner and AI exchanges within it.
 
 ### 7.2 Live Conversation
@@ -140,7 +145,7 @@ Raw audio, full transcripts, and turn-level content are intentionally absent fro
 - **NFR-04 Conversation quality:** Feedback shall preserve conversational flow and avoid a tone that feels punitive, repetitive, or like a formal test.
 - **NFR-05 Reliability:** A failed or interrupted interaction shall provide a recoverable state without falsely recording a completed session.
 - **NFR-06 Privacy:** Derived learner data, recaps, and dashboard data shall be accessible only to the associated learner and authorized system services.
-- **NFR-07 Data minimization:** The system shall not retain raw conversational artifacts unless a retention purpose and policy have been approved.
+- **NFR-07 Data minimization:** Raw audio need not be retained; conversation transcripts and derived session data may be stored to support previous-conversation history and progress tracking.
 - **NFR-08 Observability:** The system shall record interaction failures, responsiveness, feedback display rates, and learner reports of unhelpful feedback.
 
 ## 10. Business Rules

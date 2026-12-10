@@ -45,13 +45,23 @@ def test_websocket_turn_and_ephemeral_cleanup():
             )
             ws.send_json({"type": "turn_end"})
 
+            transcript_msg = ws.receive_json()
+            assert transcript_msg["type"] == "user_transcript"
+            assert transcript_msg["text"]
+
             first_msg = ws.receive_json()
             assert first_msg["type"] == "ai_response"
             assert "text" in first_msg and "audioBase64" in first_msg
+            assert base64.b64decode(first_msg["audioBase64"]).startswith(b"RIFF")
 
             second_msg = ws.receive_json()
             assert second_msg["type"] == "coaching_moment"
             assert second_msg["moment"]["guidanceType"] == "correction"
+
+        turns_res = client.get(f"/api/sessions/{session_id}/turns", headers=headers)
+        assert turns_res.status_code == 200
+        roles = [t["role"] for t in turns_res.json()]
+        assert roles == ["ai", "learner", "ai"]
 
         end_res = client.post(f"/api/sessions/{session_id}/end", headers=headers)
         assert end_res.status_code == 200

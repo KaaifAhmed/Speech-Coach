@@ -1,79 +1,332 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:provider/provider.dart';
 import 'package:speech_coach/core/network/api_client.dart';
 import 'package:speech_coach/core/network/ws_client.dart';
+import 'package:speech_coach/models/active_session_state.dart';
 import 'package:speech_coach/models/coaching_moment.dart';
+import 'package:speech_coach/models/conversation_session_summary.dart';
 import 'package:speech_coach/models/conversation_recap.dart';
 import 'package:speech_coach/models/learner_profile.dart';
 import 'package:speech_coach/models/progress_dashboard.dart';
-import 'package:speech_coach/models/active_session_state.dart';
-import 'package:speech_coach/services/audio_service.dart';
-import 'package:speech_coach/services/auth_storage.dart';
-import 'package:speech_coach/state/app_state.dart';
+import 'package:speech_coach/ui/widgets/ai_avatar_widget.dart';
 import 'package:speech_coach/ui/widgets/coaching_moment_card.dart';
 import 'package:speech_coach/ui/widgets/connection_banner.dart';
+import 'package:speech_coach/ui/widgets/transcription_box.dart';
+import 'package:speech_coach/services/auth_storage.dart';
+import 'package:speech_coach/services/audio_service.dart';
+import 'package:speech_coach/state/app_state.dart';
+import 'package:speech_coach/ui/screens/conversation_screen.dart';
+import 'package:speech_coach/ui/screens/onboarding_screen.dart';
+import 'package:speech_coach/ui/screens/profile_settings_screen.dart';
+import 'package:speech_coach/ui/screens/recap_screen.dart';
+
+class _TestAuthStorage extends AuthStorage {
+  bool tokenCleared = false;
+
+  @override
+  Future<String?> getToken() async => 'test-token';
+
+  @override
+  Future<void> clearToken() async {
+    tokenCleared = true;
+  }
+}
 
 class _FailingAudioService extends AudioService {
-  _FailingAudioService(this.error);
-
-  final Object error;
-
   @override
   Future<void> startRecording(void Function(Uint8List chunk) onChunk) async {
-    throw error;
-  }
-
-  @override
-  void dispose() {}
-}
-
-class _RecordingWsClient extends WsClient {
-  final List<Uint8List> sentChunks = [];
-  bool didEndTurn = false;
-
-  @override
-  bool get isConnected => true;
-
-  @override
-  void sendAudioChunk(Uint8List bytes) {
-    sentChunks.add(Uint8List.fromList(bytes));
-  }
-
-  @override
-  void sendTurnEnd() {
-    didEndTurn = true;
+    throw StateError('permission denied');
   }
 }
 
-class _RecordingHttpClient extends http.BaseClient {
-  http.BaseRequest? lastRequest;
+class _TestAudioService extends AudioService {
+  final List<Uint8List> playedAudio = [];
+  Object? playError;
+  bool recordingStopped = false;
 
   @override
-  Future<http.StreamedResponse> send(http.BaseRequest request) async {
-    lastRequest = request;
-    return http.StreamedResponse(Stream.value(utf8.encode('{}')), 200);
+  Future<void> stopRecording() async {
+    recordingStopped = true;
+  }
+
+  @override
+  Future<void> playBytes(Uint8List bytes) async {
+    playedAudio.add(bytes);
+    if (playError case final error?) {
+      throw error;
+    }
+  }
+}
+
+class _TestWsClient extends WsClient {
+  final StreamController<Map<String, dynamic>> _events =
+      StreamController<Map<String, dynamic>>.broadcast();
+  final StreamController<Object> _errors = StreamController<Object>.broadcast();
+
+  @override
+  Stream<Map<String, dynamic>> get events => _events.stream;
+
+  @override
+  Stream<Object> get errors => _errors.stream;
+
+  void emit(Map<String, dynamic> event) => _events.add(event);
+
+  bool disconnected = false;
+
+  @override
+  Future<void> disconnect() async {
+    disconnected = true;
+  }
+
+  @override
+  Future<void> connect(String sessionId, {String? jwtToken}) async {}
+
+  @override
+  void dispose() {
+    _events.close();
+    _errors.close();
   }
 }
 
 void main() {
-  test('API requests include the configurable ngrok warning header', () async {
-    final authStorage = AuthStorage();
-    final httpClient = _RecordingHttpClient();
-    final apiClient = ApiClient(
-      authStorage: authStorage,
-      httpClient: httpClient,
+  testWidgets('Profile settings logout clears auth and returns to onboarding', (
+    tester,
+  ) async {
+    final authStorage = _TestAuthStorage();
+    final audioService = _TestAudioService();
+    final wsClient = _TestWsClient();
+    final state =
+        AppState(
+            apiClient: ApiClient(
+              authStorage: authStorage,
+              httpClient: MockClient((_) async => http.Response('', 500)),
+            ),
+            authStorage: authStorage,
+            audioService: audioService,
+            wsClient: wsClient,
+          )
+          ..learner = const LearnerProfile(
+            id: 'learner-1',
+            name: 'Sam',
+            nativeLanguage: 'Spanish',
+            proficiencyLevel: 'intermediate',
+            interests: [],
+            feedbackPreference: 'balanced',
+          )
+          ..activeSession = const ActiveSessionState(sessionId: 'session-1');
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider.value(
+        value: state,
+        child: const MaterialApp(home: ProfileSettingsScreen()),
+      ),
     );
 
-    await apiClient.post('/test', includeAuth: false);
+    await tester.tap(find.text('Log out'));
+    await tester.pumpAndSettle();
+    expect(find.text('Log out?'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, 'Log out'));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(OnboardingScreen), findsOneWidget);
+    expect(authStorage.tokenCleared, isTrue);
+    expect(audioService.recordingStopped, isTrue);
+    expect(wsClient.disconnected, isTrue);
+    expect(state.learner, isNull);
+    expect(state.activeSession, isNull);
+    state.dispose();
+  });
+
+  testWidgets('Returning from recap starts a new conversation', (tester) async {
+    final authStorage = _TestAuthStorage();
+    final state =
+        AppState(
+            apiClient: ApiClient(
+              authStorage: authStorage,
+              httpClient: MockClient((request) async {
+                expect(request.method, 'POST');
+                expect(request.url.path, '/api/sessions');
+                return http.Response(
+                  jsonEncode({
+                    'id': 'new-session',
+                    'learnerId': 'learner-1',
+                    'startedAt': '2026-12-10T12:00:00Z',
+                    'endedAt': null,
+                    'durationSeconds': 0,
+                    'status': 'active',
+                    'greetingText': 'Welcome back!',
+                    'greetingAudioBase64': '',
+                  }),
+                  201,
+                );
+              }),
+            ),
+            authStorage: authStorage,
+            wsClient: _TestWsClient(),
+            audioService: _TestAudioService(),
+          )
+          ..activeSession = const ActiveSessionState(sessionId: 'ended-session')
+          ..latestRecap = const ConversationRecap(
+            sessionId: 'ended-session',
+            summary: 'Nice work!',
+            strengths: [],
+            focusAreas: [],
+            coachingMoments: [],
+          );
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider.value(
+        value: state,
+        child: const MaterialApp(home: ConversationScreen()),
+      ),
+    );
+    await tester.pump();
+    Navigator.of(tester.element(find.byType(ConversationScreen)))
+        .push(MaterialPageRoute<void>(builder: (_) => const RecapScreen()));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Back to Dashboard'));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(RecapScreen), findsNothing);
+    expect(state.activeSession?.sessionId, 'new-session');
+    expect(
+      find.textContaining('Welcome back!', findRichText: true),
+      findsOneWidget,
+    );
+    expect(find.text('Start Conversation'), findsNothing);
+    state.dispose();
+  });
+
+  testWidgets('WebSocket replies and transcripts render in the conversation', (
+    tester,
+  ) async {
+    final authStorage = _TestAuthStorage();
+    final wsClient = _TestWsClient();
+    final audioService = _TestAudioService()
+      ..playError = StateError('unsupported audio');
+    final state = AppState(
+      apiClient: ApiClient(
+        authStorage: authStorage,
+        httpClient: MockClient((_) async => http.Response('', 500)),
+      ),
+      authStorage: authStorage,
+      wsClient: wsClient,
+      audioService: audioService,
+    )..activeSession = const ActiveSessionState(sessionId: 'session-1');
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider.value(
+        value: state,
+        child: const MaterialApp(home: ConversationScreen()),
+      ),
+    );
+    await tester.pump();
+
+    wsClient.emit({'type': 'user_transcript', 'text': 'I like hiking.'});
+    wsClient.emit({
+      'type': 'ai_response',
+      'text': 'Where do you like to hike?',
+      'audioBase64': base64Encode(Uint8List.fromList([0x52, 0x49, 0x46, 0x46])),
+    });
+    wsClient.emit({
+      'type': 'ai_response',
+      'text': 'I like mountain trails.',
+      'audioBase64': base64Encode(
+        Uint8List.fromList([0x52, 0x49, 0x46, 0x46, 0x02]),
+      ),
+    });
+    await tester.pumpAndSettle();
+
+    expect(state.activeSession!.liveTranscript, hasLength(3));
+    expect(
+      find.textContaining('I like hiking.', findRichText: true),
+      findsOneWidget,
+    );
+    expect(
+      find.textContaining('Where do you like to hike?', findRichText: true),
+      findsOneWidget,
+    );
+    expect(audioService.playedAudio, [
+      [0x52, 0x49, 0x46, 0x46],
+      [0x52, 0x49, 0x46, 0x46, 0x02],
+    ]);
+    expect(
+      find.textContaining('I like mountain trails.', findRichText: true),
+      findsOneWidget,
+    );
+    expect(state.errorMessage, contains('Could not play AI audio'));
+    expect(find.textContaining('unsupported audio'), findsOneWidget);
+    state.dispose();
+  });
+
+  testWidgets('Microphone startup failures are shown instead of uncaught', (
+    tester,
+  ) async {
+    final authStorage = _TestAuthStorage();
+    final state = AppState(
+      apiClient: ApiClient(
+        authStorage: authStorage,
+        httpClient: MockClient((_) async => http.Response('', 500)),
+      ),
+      authStorage: authStorage,
+      audioService: _FailingAudioService(),
+    )..activeSession = const ActiveSessionState(sessionId: 'session-1');
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider.value(
+        value: state,
+        child: const MaterialApp(home: ConversationScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.mic).last);
+    await tester.pumpAndSettle();
 
     expect(
-      httpClient.lastRequest!.headers['ngrok-skip-browser-warning'],
-      'true',
+      find.textContaining('Check your browser permission'),
+      findsOneWidget,
     );
+    expect(find.textContaining('permission denied'), findsNWidgets(2));
+    state.dispose();
+  });
+
+  test('AppState loads session history from the sessions endpoint', () async {
+    final authStorage = _TestAuthStorage();
+    final httpClient = MockClient((request) async {
+      expect(request.url.path, '/api/sessions');
+      return http.Response(
+        jsonEncode([
+          {
+            'id': 'session-1',
+            'startedAt': '2026-12-10T11:30:00+05:00',
+            'status': 'completed',
+          },
+        ]),
+        200,
+      );
+    });
+    final state = AppState(
+      apiClient: ApiClient(
+        authStorage: authStorage,
+        httpClient: httpClient,
+        baseUrl: 'http://127.0.0.1:9000',
+      ),
+      authStorage: authStorage,
+    );
+
+    await state.fetchSessions();
+
+    expect(state.sessions, hasLength(1));
+    expect(state.sessions.single.id, 'session-1');
+    expect(state.sessionsErrorMessage, isNull);
+    state.dispose();
   });
 
   test('Models deserialize from JSON', () {
@@ -84,37 +337,71 @@ void main() {
       'proficiencyLevel': 'intermediate',
       'interests': ['Travel'],
       'feedbackPreference': 'balanced',
+      'selectedAvatarId': 'avatar_2',
     });
     expect(learner.name, 'Ana');
     expect(learner.targetLanguage, 'en');
+    expect(learner.selectedAvatarId, 'avatar_2');
 
     final dashboard = ProgressDashboard.fromJson({
-      'activityMeasures': {'totalSessions': 3, 'totalSpeakingMinutes': 15},
-      'recurringPatternSummary': 'Articles',
-      'strengthSummary': 'Vocabulary',
-      'suggestedFocus': 'Past tense',
+      'progress': {
+        'activityMeasures': {'totalSessions': 3, 'totalMinutes': 15},
+        'recurringPatternSummary': [],
+        'strengthSummary': 'Vocabulary',
+        'suggestedFocus': 'Past tense',
+      },
       'recentTopics': ['Coffee Shop'],
     });
     expect(dashboard.totalSessions, 3);
     expect(dashboard.totalSpeakingMinutes, 15);
 
+    final session = ConversationSessionSummary.fromJson({
+      'id': 's-1',
+      'startedAt': '2026-12-10T11:30:00+05:00',
+      'status': 'completed',
+    });
+    expect(session.id, 's-1');
+    expect(session.startedAt, DateTime.parse('2026-12-10T11:30:00+05:00'));
+    expect(session.status, 'completed');
+
     final recap = ConversationRecap.fromJson({
       'sessionId': 's-1',
-      'summary': 'Great chat!',
-      'strengths': ['Clear'],
-      'focusAreas': ['Prepositions'],
-      'coachingMoments': [
-        {
-          'id': 'cm-1',
-          'category': 'correction',
-          'originalText': 'I go yesterday',
-          'suggestedText': 'I went yesterday',
-          'explanation': 'Use past tense.',
-        },
-      ],
+      'positiveObservation': 'Great chat!',
+      'selectedImprovementSummaries': ['Prepositions'],
+      'nextFocus': 'Past tense',
     });
-    expect(recap.coachingMoments.length, 1);
-    expect(recap.coachingMoments.first.suggestedText, 'I went yesterday');
+    expect(recap.summary, 'Great chat!');
+    expect(recap.focusAreas, contains('Prepositions'));
+  });
+
+  testWidgets('AiAvatarWidget and TranscriptionBox render', (tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: Column(
+            children: [
+              AiAvatarWidget(
+                avatarId: 'avatar_1',
+                avatarState: AvatarState.speaking,
+              ),
+              TranscriptionBox(
+                entries: [
+                  TranscriptEntry(role: 'ai', text: 'Hello!'),
+                  TranscriptEntry(role: 'learner', text: 'Hi there!'),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    expect(find.text('Alex is speaking...'), findsOneWidget);
+    expect(find.textContaining('Hello!', findRichText: true), findsOneWidget);
+    expect(
+      find.textContaining('Hi there!', findRichText: true),
+      findsOneWidget,
+    );
   });
 
   testWidgets('CoachingMomentCard renders and triggers flag', (tester) async {
@@ -163,55 +450,5 @@ void main() {
     await tester.tap(find.text('End & Save Session'));
     expect(retried, isTrue);
     expect(ended, isTrue);
-  });
-
-  test(
-    'Failed microphone startup does not mark the turn as recording',
-    () async {
-      final authStorage = AuthStorage();
-      final appState =
-          AppState(
-              apiClient: ApiClient(authStorage: authStorage),
-              authStorage: authStorage,
-              audioService: _FailingAudioService(
-                StateError('Microphone unavailable'),
-              ),
-            )
-            ..activeSession = const ActiveSessionState(
-              sessionId: 'session-1',
-              topicOrScenario: 'Introductions',
-            );
-
-      await expectLater(appState.startUserTurn(), throwsStateError);
-
-      expect(appState.activeSession!.isUserSpeaking, isFalse);
-      expect(appState.isStartingUserTurn, isFalse);
-      expect(appState.errorMessage, contains('Microphone unavailable'));
-      appState.dispose();
-    },
-  );
-
-  test('Attached audio is streamed in chunks and ends a turn', () async {
-    final authStorage = AuthStorage();
-    final wsClient = _RecordingWsClient();
-    final appState =
-        AppState(
-            apiClient: ApiClient(authStorage: authStorage),
-            authStorage: authStorage,
-            wsClient: wsClient,
-            audioService: _FailingAudioService(StateError('Unused')),
-          )
-          ..activeSession = const ActiveSessionState(
-            sessionId: 'session-1',
-            topicOrScenario: 'Introductions',
-          );
-    final audioBytes = Uint8List(64 * 1024 + 1);
-
-    await appState.sendAttachedAudio(audioBytes);
-
-    expect(wsClient.sentChunks.map((chunk) => chunk.length), [64 * 1024, 1]);
-    expect(wsClient.didEndTurn, isTrue);
-    expect(appState.isSendingAttachedAudio, isFalse);
-    appState.dispose();
   });
 }

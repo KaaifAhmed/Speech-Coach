@@ -18,6 +18,20 @@ cd backend/app
 uvicorn main:app --host 0.0.0.0 --port 9000 --reload
 ```
 
+### Gemini Live voice provider
+
+Set `SPEECHCOACH_VOICE_PROVIDER_MODE=cloud` and `SPEECHCOACH_GEMINI_API_KEY` in
+`backend/.env` to use Gemini Live. The default model is `gemini-4-live`; override
+it with `SPEECHCOACH_GEMINI_LIVE_MODEL` if needed.
+
+The backend sends microphone audio as mono 16 kHz PCM and receives the learner
+transcript, spoken response, and response transcript from one Gemini Live
+interaction. Gemini Live returns 24 kHz PCM, which the backend wraps as WAV for
+the current mobile client. This uses Live's native audio and transcription
+features rather than separate cloud STT and TTS requests. Gemini Live does not
+provide an STT confidence score, so the existing uncertainty gate suppresses
+coaching moments for this provider.
+
 ### Run in Chrome
 
 With the backend running locally on port `9000`, start the Flutter web app:
@@ -63,4 +77,3 @@ flutter build apk --release --dart-define=API_BASE_URL=http://10.0.2.2:9000
 To build for a USB-connected phone, run `adb reverse tcp:9000 tcp:9000` first and replace the API URL with `http://127.0.0.1:9000`. For Wi-Fi, use the computer's LAN IP and start the backend with `--host 0.0.0.0`.
 
 The APK is written to `frontend/build/app/outputs/flutter-apk/app-release.apk`. If Flutter cannot find the Android SDK, install it and check `flutter doctor`; accept Android licenses with `flutter doctor --android-licenses`.
-

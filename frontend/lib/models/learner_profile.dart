@@ -8,6 +8,7 @@ class LearnerProfile {
     required this.proficiencyLevel,
     required this.interests,
     required this.feedbackPreference,
+    this.selectedAvatarId = 'avatar_1',
   });
 
   final String id;
@@ -17,6 +18,7 @@ class LearnerProfile {
   final String proficiencyLevel;
   final List<String> interests;
   final String feedbackPreference;
+  final String selectedAvatarId;
 
   factory LearnerProfile.fromJson(Map<String, dynamic> json) {
     return LearnerProfile(
@@ -30,6 +32,8 @@ class LearnerProfile {
           .toList(),
       feedbackPreference:
           json['feedbackPreference']?.toString() ?? 'balanced',
+      selectedAvatarId:
+          json['selectedAvatarId']?.toString() ?? 'avatar_1',
     );
   }
 
@@ -40,5 +44,6 @@ class LearnerProfile {
         'proficiencyLevel': proficiencyLevel,
         'interests': interests,
         'feedbackPreference': feedbackPreference,
+        'selectedAvatarId': selectedAvatarId,
       };
 }

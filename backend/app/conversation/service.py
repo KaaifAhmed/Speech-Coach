@@ -1,38 +1,56 @@
+import base64
 from datetime import datetime, timezone
 from uuid import UUID
 
 from fastapi import HTTPException, status
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.conversation.models import CoachingMoment, ConversationRecap, ConversationSession
+from app.conversation.models import CoachingMoment, ConversationRecap, ConversationSession, ConversationTurn
+from app.conversation.provider import get_voice_provider
 from app.conversation.session_manager import ephemeral_session_manager
 from app.profile.service import get_learner_context, update_progress
 
 
-def get_personalized_topics(db: Session, learner_id: UUID) -> list[str]:
-    """Return curated topics personalized by learner interests & level, plus 'Open conversation'."""
-    ctx = get_learner_context(db, learner_id)
-    topics = [f"Talking about {interest}" for interest in ctx.interests[:4]]
-    if ctx.proficiency_level in {"intermediate", "upper_intermediate", "advanced"}:
-        topics.append("Sharing an opinion on a recent news story")
-    else:
-        topics.append("Ordering food at a cafe")
-    topics.append("Open conversation")
-    return topics
+def list_sessions(db: Session, learner_id: UUID) -> list[ConversationSession]:
+    """Return previous and active sessions for the learner, newest first."""
+    stmt = (
+        select(ConversationSession)
+        .where(ConversationSession.learner_id == learner_id)
+        .order_by(ConversationSession.started_at.desc())
+    )
+    return list(db.scalars(stmt).all())
 
 
-def start_session(db: Session, learner_id: UUID, topic_or_scenario: str) -> ConversationSession:
-    """Create a new active ConversationSession and initialize ephemeral state."""
+def list_session_turns(db: Session, session_id: UUID, learner_id: UUID) -> list[ConversationTurn]:
+    """Return persisted turns for an owned session, ordered chronologically."""
+    session = get_owned_session(db, session_id, learner_id)
+    return list(session.turns)
+
+
+async def start_session(
+    db: Session, learner_id: UUID
+) -> tuple[ConversationSession, str, str]:
+    """Create a new active ConversationSession, generate an AI greeting, and persist it."""
     session = ConversationSession(
         learner_id=learner_id,
-        topic_or_scenario=topic_or_scenario,
         status="active",
     )
     db.add(session)
+    db.flush()
+
+    learner_ctx = get_learner_context(db, learner_id)
+    provider = get_voice_provider()
+    greeting_text, greeting_audio = await provider.generate_greeting_audio(learner_ctx)
+    greeting_audio_b64 = base64.b64encode(greeting_audio).decode("ascii")
+
+    db.add(ConversationTurn(session_id=session.id, role="ai", text=greeting_text))
     db.commit()
     db.refresh(session)
+
     ephemeral_session_manager.get_or_create(session.id)
-    return session
+    ephemeral_session_manager.append_turn(session.id, "ai", greeting_text)
+    return session, greeting_text, greeting_audio_b64
 
 
 def get_owned_session(db: Session, session_id: UUID, learner_id: UUID) -> ConversationSession:
@@ -66,9 +84,7 @@ def end_session(db: Session, session_id: UUID, learner_id: UUID) -> Conversation
     if not improvements:
         improvements = ["Keep practicing full sentences to build fluency."]
 
-    positive = (
-        f"You stayed engaged throughout your '{session.topic_or_scenario}' conversation."
-    )
+    positive = "You stayed engaged throughout your conversation."
     next_focus = (
         f"Practice {moments[0].feedback_area.replace('_', ' ')} in your next session."
         if moments

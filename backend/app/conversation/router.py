@@ -7,14 +7,14 @@ from sqlalchemy.orm import Session
 from app.auth import get_current_learner_id, get_ws_learner_id
 from app.conversation import service
 from app.conversation.coaching_filter import should_deliver_coaching
-from app.conversation.models import CoachingMoment
+from app.conversation.models import CoachingMoment, ConversationTurn
 from app.conversation.provider import get_voice_provider
 from app.conversation.schemas import (
     CoachingMomentResponse,
     ConversationRecapResponse,
     ConversationSessionResponse,
-    CreateSessionRequest,
-    TopicsResponse,
+    ConversationTurnResponse,
+    StartSessionResponse,
     Turn,
 )
 from app.conversation.session_manager import ephemeral_session_manager
@@ -24,26 +24,43 @@ from app.profile.service import get_learner_context
 router = APIRouter(tags=["conversation"])
 
 
-@router.get("/api/topics", response_model=TopicsResponse)
-def list_topics(
+@router.get("/api/sessions", response_model=list[ConversationSessionResponse])
+def list_sessions(
     learner_id: UUID = Depends(get_current_learner_id),
     db: Session = Depends(get_db),
-) -> TopicsResponse:
-    return TopicsResponse(topics=service.get_personalized_topics(db, learner_id))
+) -> list[ConversationSessionResponse]:
+    sessions = service.list_sessions(db, learner_id)
+    return [ConversationSessionResponse.model_validate(s) for s in sessions]
+
+
+@router.get("/api/sessions/{session_id}/turns", response_model=list[ConversationTurnResponse])
+def list_session_turns(
+    session_id: UUID,
+    learner_id: UUID = Depends(get_current_learner_id),
+    db: Session = Depends(get_db),
+) -> list[ConversationTurnResponse]:
+    turns = service.list_session_turns(db, session_id, learner_id)
+    return [ConversationTurnResponse.model_validate(t) for t in turns]
 
 
 @router.post(
     "/api/sessions",
-    response_model=ConversationSessionResponse,
+    response_model=StartSessionResponse,
     status_code=status.HTTP_201_CREATED,
 )
-def create_session(
-    body: CreateSessionRequest,
+async def create_session(
     learner_id: UUID = Depends(get_current_learner_id),
     db: Session = Depends(get_db),
-) -> ConversationSessionResponse:
-    session = service.start_session(db, learner_id, body.topic_or_scenario)
-    return ConversationSessionResponse.model_validate(session)
+) -> StartSessionResponse:
+    session, greeting_text, greeting_audio_b64 = await service.start_session(
+        db, learner_id
+    )
+    base = ConversationSessionResponse.model_validate(session)
+    return StartSessionResponse(
+        **base.model_dump(),
+        greetingText=greeting_text,
+        greetingAudioBase64=greeting_audio_b64,
+    )
 
 
 @router.post("/api/sessions/{session_id}/end", response_model=ConversationRecapResponse)
@@ -117,7 +134,12 @@ async def conversation_websocket(
 
             elif msg_type == "turn_end":
                 audio_bytes = ephemeral_session_manager.pop_audio_buffer(session.id)
-                stt_result = await provider.transcribe(audio_bytes)
+                turn_result = await provider.respond_to_audio(
+                    audio_bytes=audio_bytes,
+                    in_memory_history=state.history,
+                    learner_context=learner_ctx,
+                )
+                stt_result = turn_result.transcription
                 if not stt_result.text:
                     await websocket.send_json(
                         {
@@ -129,23 +151,21 @@ async def conversation_websocket(
                     )
                     continue
 
+                await websocket.send_json({"type": "user_transcript", "text": stt_result.text})
                 ephemeral_session_manager.append_turn(session.id, "learner", stt_result.text)
-                ai_result = await provider.generate_reply_and_coaching(
-                    in_memory_history=state.history,
-                    learner_context=learner_ctx,
-                    user_utterance=stt_result.text,
-                    stt_confidence=stt_result.confidence,
-                )
+                db.add(ConversationTurn(session_id=session.id, role="learner", text=stt_result.text))
+
+                ai_result = turn_result.response
                 ephemeral_session_manager.append_turn(session.id, "ai", ai_result.reply_text)
-                audio_out = await provider.synthesize_speech(ai_result.reply_text)
-                print(f"AI Response: {ai_result.reply_text}\nSTT Confidence: {stt_result.confidence}\nCandidate Coaching: {ai_result.candidate_coaching}")
+                db.add(ConversationTurn(session_id=session.id, role="ai", text=ai_result.reply_text))
+                db.commit()
 
                 # Meaning-first: always send ai_response before coaching_moment (BR-01)
                 await websocket.send_json(
                     {
                         "type": "ai_response",
                         "text": ai_result.reply_text,
-                        "audioBase64": base64.b64encode(audio_out).decode("ascii"),
+                        "audioBase64": base64.b64encode(turn_result.audio_bytes).decode("ascii"),
                     }
                 )
 

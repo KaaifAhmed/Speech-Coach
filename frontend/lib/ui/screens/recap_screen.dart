@@ -1,10 +1,25 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+
 import '../../state/app_state.dart';
 import '../widgets/coaching_moment_card.dart';
 
 class RecapScreen extends StatelessWidget {
   const RecapScreen({super.key});
+
+  Future<void> _returnToDashboard(BuildContext context) async {
+    final appState = context.read<AppState>();
+    try {
+      await appState.startSession();
+      if (!context.mounted) return;
+      Navigator.of(context).popUntil((route) => route.isFirst);
+    } catch (e) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not start a new conversation: $e')),
+      );
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -12,9 +27,7 @@ class RecapScreen extends StatelessWidget {
     final recap = appState.latestRecap;
 
     if (recap == null) {
-      return const Scaffold(
-        body: Center(child: Text('No recap available.')),
-      );
+      return const Scaffold(body: Center(child: Text('No recap available.')));
     }
 
     return Scaffold(
@@ -30,16 +43,18 @@ class RecapScreen extends StatelessWidget {
                 children: [
                   Row(
                     children: [
-                      Text('Summary',
-                          style: Theme.of(context).textTheme.titleMedium),
+                      Text(
+                        'Summary',
+                        style: Theme.of(context).textTheme.titleMedium,
+                      ),
                       const Spacer(),
                       TextButton(
                         onPressed: recap.isFlagged
                             ? null
                             : () => appState.flagFeedback(
-                                  targetType: 'recap',
-                                  targetId: recap.sessionId,
-                                ),
+                                targetType: 'recap',
+                                targetId: recap.sessionId,
+                              ),
                         child: Text(
                           recap.isFlagged
                               ? 'Flagged'
@@ -58,23 +73,29 @@ class RecapScreen extends StatelessWidget {
           if (recap.strengths.isNotEmpty) ...[
             const SizedBox(height: 12),
             Text('Strengths', style: Theme.of(context).textTheme.titleMedium),
-            ...recap.strengths.map((s) => ListTile(
-                  leading: const Icon(Icons.check_circle_outline),
-                  title: Text(s),
-                )),
+            ...recap.strengths.map(
+              (s) => ListTile(
+                leading: const Icon(Icons.check_circle_outline),
+                title: Text(s),
+              ),
+            ),
           ],
           if (recap.focusAreas.isNotEmpty) ...[
             const SizedBox(height: 12),
             Text('Focus Areas', style: Theme.of(context).textTheme.titleMedium),
-            ...recap.focusAreas.map((f) => ListTile(
-                  leading: const Icon(Icons.trending_up),
-                  title: Text(f),
-                )),
+            ...recap.focusAreas.map(
+              (f) => ListTile(
+                leading: const Icon(Icons.trending_up),
+                title: Text(f),
+              ),
+            ),
           ],
           if (recap.coachingMoments.isNotEmpty) ...[
             const SizedBox(height: 12),
-            Text('Coaching Moments',
-                style: Theme.of(context).textTheme.titleMedium),
+            Text(
+              'Coaching Moments',
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
             const SizedBox(height: 8),
             ...recap.coachingMoments.map(
               (m) => CoachingMomentCard(
@@ -88,7 +109,9 @@ class RecapScreen extends StatelessWidget {
           ],
           const SizedBox(height: 24),
           FilledButton(
-            onPressed: () => Navigator.of(context).popUntil((r) => r.isFirst),
+            onPressed: appState.isLoading
+                ? null
+                : () => _returnToDashboard(context),
             child: const Text('Back to Dashboard'),
           ),
         ],

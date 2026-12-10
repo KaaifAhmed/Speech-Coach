@@ -6,8 +6,11 @@
 
 ## 1. Responsibilities
 
-- Mobile-first UI for Profile (`name`, `nativeLanguage`, `proficiencyLevel`, `interests`, `feedbackPreference`), Dashboard, Topic/Scenario Selection, Live Conversation, and Recap Cards (`NFR-02`).
-- Microphone audio capture and AI audio playback.
+- **Main Home = Conversation Page (`FR-03`):** Opens directly to the live conversation view with an **animated AI avatar** (synchronized to conversational activity) that immediately greets and prompts the learner to start talking.
+- **Profile Page:** Manages learner profile details and **AI avatar selection**.
+- Microphone audio capture and **spoken AI audio playback (TTS)** synchronized with the avatar's visual state (`FR-03a`).
+- **Real-time transcription box** at the bottom of the conversation page showing live user and AI text (`FR-03a`).
+- **Top-left hamburger sidebar** showing previous conversations and high-level analytics (`FR-03b`).
 - Non-intrusive display of in-conversation `CoachingMoment` items without interrupting speech (`FR-07`, `BR-03`).
 - Recoverable error states on network or WebSocket failure (`FR-08`, `NFR-05`).
 
@@ -16,13 +19,15 @@
 ```text
 AppState
 ├── learner: LearnerProfile?
+├── selectedAvatarId: String
 ├── dashboard: ProgressDashboard?
 ├── activeSession: ActiveSessionState?
 │   ├── sessionId: String
-│   ├── topicOrScenario: String
+│   ├── avatarState: String // e.g., idle, greeting, listening, speaking (implementation-defined)
 │   ├── connectionStatus: "connecting" | "connected" | "reconnecting" | "error"
 │   ├── isUserSpeaking: bool
 │   ├── isAiSpeaking: bool
+│   ├── liveTranscript: List<TranscriptEntry> // ephemeral, discarded on session end
 │   └── coachingMoments: List<CoachingMoment>
 └── latestRecap: ConversationRecap?
 ```

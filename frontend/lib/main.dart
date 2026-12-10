@@ -4,7 +4,7 @@ import 'core/network/api_client.dart';
 import 'core/theme/app_theme.dart';
 import 'services/auth_storage.dart';
 import 'state/app_state.dart';
-import 'ui/screens/dashboard_screen.dart';
+import 'ui/screens/conversation_screen.dart';
 import 'ui/screens/onboarding_screen.dart';
 
 void main() {
@@ -61,7 +61,7 @@ class _LaunchGateState extends State<_LaunchGate> {
           );
         }
         return (snapshot.data ?? false)
-            ? const DashboardScreen()
+            ? const ConversationScreen()
             : const OnboardingScreen();
       },
     );

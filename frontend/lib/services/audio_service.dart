@@ -13,16 +13,12 @@ class AudioService {
   AudioRecorder? _recorder;
   AudioPlayer? _player;
   StreamSubscription<Uint8List>? _micSub;
+  Future<void> _playbackQueue = Future<void>.value();
 
   AudioRecorder get _audioRecorder => _recorder ??= AudioRecorder();
   AudioPlayer get _audioPlayer => _player ??= AudioPlayer();
 
-  Future<bool> hasMicPermission() => _audioRecorder.hasPermission();
-
   Future<void> startRecording(void Function(Uint8List chunk) onChunk) async {
-    if (!await _audioRecorder.hasPermission()) {
-      throw StateError('Microphone permission not granted.');
-    }
     final stream = await _audioRecorder.startStream(
       const RecordConfig(
         encoder: AudioEncoder.pcm16bits,
@@ -41,9 +37,18 @@ class AudioService {
     _micSub = null;
   }
 
-  Future<void> playBytes(Uint8List bytes) async {
-    await _audioPlayer.setAudioSource(_BytesAudioSource(bytes));
-    await _audioPlayer.play();
+  Future<void> playBytes(Uint8List bytes) {
+    final playback = _playbackQueue.then((_) async {
+      final player = _audioPlayer;
+      await player.stop();
+      await player.setAudioSource(
+        _BytesAudioSource(bytes),
+        initialPosition: Duration.zero,
+      );
+      await player.play();
+    });
+    _playbackQueue = playback.catchError((Object _) {});
+    return playback;
   }
 
   void dispose() {
@@ -66,7 +71,7 @@ class _BytesAudioSource extends StreamAudioSource {
       contentLength: e - s,
       offset: s,
       stream: Stream.value(_bytes.sublist(s, e)),
-      contentType: 'audio/mpeg',
+      contentType: 'audio/wav',
     );
   }
 }

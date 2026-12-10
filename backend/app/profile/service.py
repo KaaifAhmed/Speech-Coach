@@ -34,6 +34,7 @@ def create_learner(db: Session, req: CreateLearnerRequest) -> tuple[Learner, str
         proficiency_level=req.proficiency_level,
         interests=req.interests,
         feedback_preference=req.feedback_preference,
+        selected_avatar_id=req.selected_avatar_id,
     )
     db.add(learner)
     db.flush()
@@ -48,7 +49,7 @@ def create_learner(db: Session, req: CreateLearnerRequest) -> tuple[Learner, str
         },
         recurring_pattern_summary=[],
         strength_summary="Ready to start your first speaking session!",
-        suggested_focus="Pick a topic you enjoy and speak naturally.",
+        suggested_focus="Talk about anything you enjoy and speak naturally.",
     )
     db.add(progress)
     db.commit()
@@ -73,23 +74,18 @@ def update_profile(db: Session, learner_id: UUID, req: UpdateProfileRequest) -> 
         learner.interests = req.interests
     if req.feedback_preference is not None:
         learner.feedback_preference = req.feedback_preference
+    if req.selected_avatar_id is not None:
+        learner.selected_avatar_id = req.selected_avatar_id
     db.commit()
     db.refresh(learner)
     return learner
 
 
-def get_dashboard(db: Session, learner_id: UUID) -> tuple[ProgressAggregate, list[str]]:
+def get_dashboard(db: Session, learner_id: UUID) -> ProgressAggregate:
     progress = db.get(ProgressAggregate, learner_id)
     if not progress:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Progress not found")
-    stmt = (
-        select(ConversationSession.topic_or_scenario)
-        .where(ConversationSession.learner_id == learner_id)
-        .order_by(ConversationSession.started_at.desc())
-        .limit(5)
-    )
-    recent_topics = list(db.scalars(stmt).all())
-    return progress, recent_topics
+    return progress
 
 
 def record_feedback_flag(db: Session, learner_id: UUID, req: FeedbackFlagRequest) -> None:

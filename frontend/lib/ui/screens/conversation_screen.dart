@@ -1,26 +1,41 @@
-import 'dart:typed_data';
-
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../models/active_session_state.dart';
 import '../../state/app_state.dart';
+import '../widgets/ai_avatar_widget.dart';
 import '../widgets/coaching_moment_card.dart';
 import '../widgets/connection_banner.dart';
+import '../widgets/conversation_drawer.dart';
+import '../widgets/transcription_box.dart';
 import 'recap_screen.dart';
 
-class ConversationScreen extends StatelessWidget {
+class ConversationScreen extends StatefulWidget {
   const ConversationScreen({super.key});
+
+  @override
+  State<ConversationScreen> createState() => _ConversationScreenState();
+}
+
+class _ConversationScreenState extends State<ConversationScreen> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final appState = context.read<AppState>();
+      if (appState.activeSession == null && !appState.isLoading) {
+        appState.startSession().catchError((_) {});
+      }
+    });
+  }
 
   Future<void> _endSession(BuildContext context) async {
     final appState = context.read<AppState>();
     try {
       await appState.endSession();
       if (!context.mounted) return;
-      Navigator.of(
-        context,
-      ).pushReplacement(MaterialPageRoute(builder: (_) => const RecapScreen()));
+      Navigator.of(context)
+          .push(MaterialPageRoute(builder: (_) => const RecapScreen()));
     } catch (e) {
       if (!context.mounted) return;
       ScaffoldMessenger.of(context)
@@ -28,13 +43,13 @@ class ConversationScreen extends StatelessWidget {
     }
   }
 
-  Future<void> _toggleUserTurn(
+  Future<void> _toggleMicrophone(
     BuildContext context,
     AppState appState,
-    ActiveSessionState session,
+    bool isUserSpeaking,
   ) async {
     try {
-      if (session.isUserSpeaking) {
+      if (isUserSpeaking) {
         await appState.endUserTurn();
       } else {
         await appState.startUserTurn();
@@ -42,170 +57,131 @@ class ConversationScreen extends StatelessWidget {
     } catch (e) {
       if (!context.mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Could not access microphone: $e')),
+        SnackBar(
+          content: Text(
+            'Could not access the microphone. Check your browser permission '
+            'and use HTTPS or localhost. Details: $e',
+          ),
+        ),
       );
     }
   }
-
-  Future<void> _attachAudio(BuildContext context, AppState appState) async {
-    try {
-      final file = await FilePicker.pickFile(
-        type: FileType.custom,
-        allowedExtensions: const ['wav'],
-      );
-      if (file == null) return;
-
-      final bytes = await file.readAsBytes();
-      if (!_isWav(bytes)) {
-        throw const FormatException('Please choose a valid WAV audio file.');
-      }
-      await appState.sendAttachedAudio(bytes);
-    } catch (e) {
-      if (!context.mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text('Could not attach audio: $e')));
-    }
-  }
-
-  bool _isWav(Uint8List bytes) =>
-      bytes.length >= 12 &&
-      bytes[0] == 0x52 &&
-      bytes[1] == 0x49 &&
-      bytes[2] == 0x46 &&
-      bytes[3] == 0x46 &&
-      bytes[8] == 0x57 &&
-      bytes[9] == 0x41 &&
-      bytes[10] == 0x56 &&
-      bytes[11] == 0x45;
 
   @override
   Widget build(BuildContext context) {
     final appState = context.watch<AppState>();
     final session = appState.activeSession;
 
-    if (session == null) {
-      return const Scaffold(body: Center(child: CircularProgressIndicator()));
-    }
-
     return Scaffold(
       appBar: AppBar(
-        title: Text(session.topicOrScenario),
+        title: const Text('SpeechCoach'),
         actions: [
-          TextButton(
-            onPressed: appState.isLoading ? null : () => _endSession(context),
-            child: const Text('End Session'),
-          ),
+          if (session != null)
+            TextButton(
+              onPressed: appState.isLoading ? null : () => _endSession(context),
+              child: const Text('End Session'),
+            )
+          else
+            TextButton(
+              onPressed: appState.isLoading
+                  ? null
+                  : () => appState.startSession(),
+              child: const Text('New Session'),
+            ),
         ],
       ),
-      body: Column(
-        children: [
-          if (session.connectionStatus == ConnectionStatus.error)
-            ConnectionBanner(
-              onRetry: appState.retryConnection,
-              onEndAndSave: () => _endSession(context),
-            ),
-          if (session.lastAiReply != null)
-            Padding(
-              padding: const EdgeInsets.all(16),
-              child: Card(
-                color: Theme.of(context).colorScheme.surfaceContainerHighest,
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Row(
-                    children: [
-                      Icon(
-                        session.isAiSpeaking
-                            ? Icons.volume_up
-                            : Icons.chat_bubble_outline,
+      drawer: const ConversationDrawer(),
+      body: session == null
+          ? Center(
+              child: appState.isLoading
+                  ? const CircularProgressIndicator()
+                  : FilledButton.icon(
+                      onPressed: () => appState.startSession(),
+                      icon: const Icon(Icons.mic),
+                      label: const Text('Start Conversation'),
+                    ),
+            )
+          : Column(
+              children: [
+                if (appState.errorMessage != null)
+                  MaterialBanner(
+                    content: Text(appState.errorMessage!),
+                    actions: [
+                      TextButton(
+                        onPressed: () => appState.clearErrorMessage(),
+                        child: const Text('Dismiss'),
                       ),
-                      const SizedBox(width: 12),
-                      Expanded(child: Text(session.lastAiReply!)),
                     ],
                   ),
-                ),
-              ),
-            ),
-          Expanded(
-            child: session.coachingMoments.isEmpty
-                ? const Center(
-                    child: Text(
-                      'Speak naturally. Coaching tips will appear here after your turn.',
-                      textAlign: TextAlign.center,
-                    ),
-                  )
-                : ListView.builder(
-                    reverse: true,
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
-                    itemCount: session.coachingMoments.length,
-                    itemBuilder: (context, index) {
-                      final moment = session.coachingMoments[
-                        session.coachingMoments.length - 1 - index
-                      ];
-                      return CoachingMomentCard(
-                        moment: moment,
-                        onFlag: () => appState.flagFeedback(
-                          targetType: 'coaching_moment',
-                          targetId: moment.id,
-                        ),
-                      );
-                    },
+                if (session.connectionStatus == ConnectionStatus.error)
+                  ConnectionBanner(
+                    onRetry: appState.retryConnection,
+                    onEndAndSave: () => _endSession(context),
                   ),
-          ),
-          SafeArea(
-            child: Padding(
-              padding: const EdgeInsets.all(20),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  GestureDetector(
-                    onTap:
-                        appState.isStartingUserTurn ||
-                            appState.isSendingAttachedAudio
-                        ? null
-                        : () => _toggleUserTurn(context, appState, session),
-                    child: CircleAvatar(
-                      radius: 36,
-                      backgroundColor: session.isUserSpeaking
-                          ? Theme.of(context).colorScheme.error
-                          : Theme.of(context).colorScheme.primary,
-                      child: Icon(
-                        appState.isStartingUserTurn
-                            ? Icons.hourglass_top
-                            : session.isUserSpeaking
-                            ? Icons.stop
-                            : Icons.mic,
-                        color: Colors.white,
-                        size: 32,
+                const SizedBox(height: 12),
+                AiAvatarWidget(
+                  avatarId: appState.selectedAvatarId,
+                  avatarState: session.avatarState,
+                ),
+                const SizedBox(height: 12),
+                Expanded(
+                  child: session.coachingMoments.isEmpty
+                      ? const Center(
+                          child: Padding(
+                            padding: EdgeInsets.symmetric(horizontal: 24),
+                            child: Text(
+                              'Speak naturally. Coaching tips will appear here after your turn.',
+                              textAlign: TextAlign.center,
+                            ),
+                          ),
+                        )
+                      : ListView.builder(
+                          padding: const EdgeInsets.symmetric(horizontal: 16),
+                          itemCount: session.coachingMoments.length,
+                          itemBuilder: (context, index) {
+                            final moment = session.coachingMoments[index];
+                            return CoachingMomentCard(
+                              moment: moment,
+                              onFlag: () => appState.flagFeedback(
+                                targetType: 'coaching_moment',
+                                targetId: moment.id,
+                              ),
+                            );
+                          },
+                        ),
+                ),
+                TranscriptionBox(entries: session.liveTranscript),
+                SafeArea(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 16),
+                    child: GestureDetector(
+                      onTap: appState.isStartingUserTurn
+                          ? null
+                          : () => _toggleMicrophone(
+                              context,
+                              appState,
+                              session.isUserSpeaking,
+                            ),
+                      child: CircleAvatar(
+                        radius: 34,
+                        backgroundColor: session.isUserSpeaking
+                            ? Theme.of(context).colorScheme.error
+                            : Theme.of(context).colorScheme.primary,
+                        child: Icon(
+                          appState.isStartingUserTurn
+                              ? Icons.hourglass_top
+                              : session.isUserSpeaking
+                              ? Icons.stop
+                              : Icons.mic,
+                          color: Colors.white,
+                          size: 30,
+                        ),
                       ),
                     ),
                   ),
-                  const SizedBox(width: 16),
-                  OutlinedButton.icon(
-                    onPressed:
-                        appState.isStartingUserTurn ||
-                            appState.isSendingAttachedAudio ||
-                            session.isUserSpeaking
-                        ? null
-                        : () => _attachAudio(context, appState),
-                    icon: appState.isSendingAttachedAudio
-                        ? const SizedBox(
-                            width: 18,
-                            height: 18,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : const Icon(Icons.attach_file),
-                    label: Text(
-                      appState.isSendingAttachedAudio
-                          ? 'Sending...'
-                          : 'Attach audio',
-                    ),
-                  ),
-                ],
-              ),
+                ),
+              ],
             ),
-          ),
-        ],
-      ),
     );
   }
 }

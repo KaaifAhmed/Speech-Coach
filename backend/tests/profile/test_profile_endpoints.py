@@ -33,15 +33,17 @@ def test_register_profile_dashboard_and_feedback_flag():
         assert prof.status_code == 200
         assert prof.json()["name"] == "Amina"
         assert prof.json()["targetLanguage"] == "en"
+        assert prof.json()["selectedAvatarId"] == "avatar_1"
 
         patched = client.patch(
             "/api/profile",
-            json={"feedbackPreference": "detailed", "interests": ["music"]},
+            json={"feedbackPreference": "detailed", "interests": ["music"], "selectedAvatarId": "avatar_3"},
             headers=headers,
         )
         assert patched.status_code == 200
         assert patched.json()["feedbackPreference"] == "detailed"
         assert patched.json()["interests"] == ["music"]
+        assert patched.json()["selectedAvatarId"] == "avatar_3"
 
         # Run a conversation session + turn + end to verify update_progress & dashboard
         sess = client.post("/api/sessions", json={"topicOrScenario": "Music"}, headers=headers)
@@ -51,6 +53,7 @@ def test_register_profile_dashboard_and_feedback_flag():
         with client.websocket_connect(f"/ws/sessions/{session_id}", headers=headers) as ws:
             ws.send_json({"type": "audio_chunk", "data": base64.b64encode(b"audio").decode("ascii")})
             ws.send_json({"type": "turn_end"})
+            _ = ws.receive_json()  # user_transcript
             _ = ws.receive_json()  # ai_response
             moment_msg = ws.receive_json()
             moment_id = moment_msg["moment"]["id"]
@@ -69,7 +72,6 @@ def test_register_profile_dashboard_and_feedback_flag():
         dash = client.get("/api/dashboard", headers=headers)
         assert dash.status_code == 200
         assert dash.json()["progress"]["activityMeasures"]["totalSessions"] == 1
-        assert "Music" in dash.json()["recentTopics"]
 
         flag = client.post(
             "/api/feedback-flags",

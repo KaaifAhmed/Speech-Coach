@@ -14,6 +14,7 @@ class CreateLearnerRequest(BaseModel):
     proficiency_level: ProficiencyLevel = Field(alias="proficiencyLevel")
     interests: list[str] = Field(default_factory=list)
     feedback_preference: FeedbackPreference = Field(default="balanced", alias="feedbackPreference")
+    selected_avatar_id: str = Field(default="avatar_1", alias="selectedAvatarId", min_length=1, max_length=64)
 
     model_config = ConfigDict(populate_by_name=True)
 
@@ -26,6 +27,7 @@ class LearnerResponse(BaseModel):
     proficiency_level: str = Field(alias="proficiencyLevel")
     interests: list[str]
     feedback_preference: str = Field(alias="feedbackPreference")
+    selected_avatar_id: str = Field(alias="selectedAvatarId")
     created_at: datetime = Field(alias="createdAt")
 
     model_config = ConfigDict(from_attributes=True, populate_by_name=True)
@@ -41,6 +43,7 @@ class UpdateProfileRequest(BaseModel):
     proficiency_level: ProficiencyLevel | None = Field(default=None, alias="proficiencyLevel")
     interests: list[str] | None = None
     feedback_preference: FeedbackPreference | None = Field(default=None, alias="feedbackPreference")
+    selected_avatar_id: str | None = Field(default=None, alias="selectedAvatarId", min_length=1, max_length=64)
 
     model_config = ConfigDict(populate_by_name=True)
 
@@ -58,7 +61,6 @@ class ProgressAggregateResponse(BaseModel):
 
 class DashboardResponse(BaseModel):
     progress: ProgressAggregateResponse
-    recent_topics: list[str] = Field(alias="recentTopics")
 
     model_config = ConfigDict(populate_by_name=True)
 

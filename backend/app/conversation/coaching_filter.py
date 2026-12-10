@@ -13,7 +13,7 @@ PREFERENCE_TURN_INTERVAL = {
 
 def should_deliver_coaching(
     candidate: CandidateCoaching | None,
-    stt_confidence: float,
+    stt_confidence: float | None,
     proficiency_level: str,
     feedback_preference: str,
     turns_since_last_coaching: int,
@@ -27,7 +27,11 @@ def should_deliver_coaching(
         return False
 
     # Uncertainty Gate (FR-15, BR-05)
-    if stt_confidence < MIN_STT_CONFIDENCE or candidate.confidence < MIN_COACHING_CONFIDENCE:
+    if (
+        stt_confidence is None
+        or stt_confidence < MIN_STT_CONFIDENCE
+        or candidate.confidence < MIN_COACHING_CONFIDENCE
+    ):
         return False
 
     # Level Gate (FR-12): Beginners receive foundational corrections only

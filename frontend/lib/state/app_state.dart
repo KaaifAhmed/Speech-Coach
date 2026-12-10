@@ -7,10 +7,10 @@ import '../core/network/api_client.dart';
 import '../core/network/ws_client.dart';
 import '../models/active_session_state.dart';
 import '../models/coaching_moment.dart';
+import '../models/conversation_session_summary.dart';
 import '../models/conversation_recap.dart';
 import '../models/learner_profile.dart';
 import '../models/progress_dashboard.dart';
-import '../models/topic_item.dart';
 import '../services/audio_service.dart';
 import '../services/auth_storage.dart';
 
@@ -39,7 +39,8 @@ class AppState extends ChangeNotifier {
 
   LearnerProfile? learner;
   ProgressDashboard? dashboard;
-  List<TopicItem> topics = const [];
+  List<ConversationSessionSummary> sessions = [];
+  String? sessionsErrorMessage;
   ActiveSessionState? activeSession;
   ConversationRecap? latestRecap;
   bool isLoading = false;
@@ -47,16 +48,36 @@ class AppState extends ChangeNotifier {
   bool isSendingAttachedAudio = false;
   String? errorMessage;
 
+  String get selectedAvatarId => learner?.selectedAvatarId ?? 'avatar_1';
+
   Future<bool> tryRestoreSession() async {
     final token = await _authStorage.getToken();
     if (token == null || token.isEmpty) return false;
     try {
       await fetchProfile();
       await fetchDashboard();
+      await fetchSessions();
       return learner != null;
     } catch (_) {
       return false;
     }
+  }
+
+  Future<void> logout() async {
+    await _authStorage.clearToken();
+    await _audio.stopRecording();
+    await _ws.disconnect();
+
+    learner = null;
+    dashboard = null;
+    sessions = [];
+    sessionsErrorMessage = null;
+    activeSession = null;
+    latestRecap = null;
+    errorMessage = null;
+    isStartingUserTurn = false;
+    isSendingAttachedAudio = false;
+    notifyListeners();
   }
 
   Future<void> createProfile({
@@ -123,33 +144,56 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> fetchTopics() async {
-    final res = await _api.get('/api/topics');
-    final list = res is List
-        ? res
-        : (res as Map<String, dynamic>)['topics'] as List<dynamic>? ?? [];
-    topics = list.map((e) {
-      if (e is Map<String, dynamic>) {
-        return TopicItem.fromJson(e);
-      }
-      return TopicItem(id: e.toString(), title: e.toString(), description: '');
-    }).toList();
+  Future<void> fetchSessions() async {
+    try {
+      final res = await _api.get('/api/sessions') as List<dynamic>;
+      sessions = res
+          .whereType<Map<String, dynamic>>()
+          .map(ConversationSessionSummary.fromJson)
+          .toList();
+      sessionsErrorMessage = null;
+    } catch (e) {
+      sessionsErrorMessage = 'Could not load previous conversations: $e';
+    }
     notifyListeners();
   }
 
-  Future<void> startSession(String topicOrScenario) async {
+  Future<void> startSession() async {
     _setLoading(true);
     try {
-      final res = await _api.post(
-        '/api/sessions',
-        body: {'topicOrScenario': topicOrScenario},
-      ) as Map<String, dynamic>;
+      final res = await _api.post('/api/sessions') as Map<String, dynamic>;
+      final sessionJson = res['session'] as Map<String, dynamic>? ?? res;
       final sessionId =
-          res['sessionId']?.toString() ?? res['id']?.toString() ?? '';
+          sessionJson['id']?.toString() ??
+          sessionJson['sessionId']?.toString() ??
+          '';
+      final topic =
+          sessionJson['topicOrScenario']?.toString() ?? 'Open conversation';
+      final sessionSummary = ConversationSessionSummary.fromJson(sessionJson);
+      sessions = [
+        sessionSummary,
+        ...sessions.where((session) => session.id != sessionSummary.id),
+      ];
+      sessionsErrorMessage = null;
+      final greetingText = res['greetingText']?.toString() ?? '';
+      final greetingAudioB64 = res['greetingAudioBase64']?.toString() ?? '';
+
       activeSession = ActiveSessionState(
         sessionId: sessionId,
-        topicOrScenario: topicOrScenario,
+        topicOrScenario: topic,
+        avatarState: greetingText.isNotEmpty
+            ? AvatarState.greeting
+            : AvatarState.idle,
         connectionStatus: ConnectionStatus.connecting,
+        liveTranscript: greetingText.isNotEmpty
+            ? [TranscriptEntry(role: 'ai', text: greetingText)]
+            : const [],
+        turnHistory: greetingText.isNotEmpty
+            ? [
+                {'role': 'ai', 'text': greetingText},
+              ]
+            : const [],
+        lastAiReply: greetingText.isNotEmpty ? greetingText : null,
       );
       latestRecap = null;
       notifyListeners();
@@ -161,6 +205,11 @@ class AppState extends ChangeNotifier {
       );
       errorMessage = null;
       notifyListeners();
+
+      if (greetingAudioB64.isNotEmpty) {
+        final bytes = base64Decode(greetingAudioB64);
+        unawaited(_playAiAudio(bytes, sessionId));
+      }
     } catch (e) {
       _setConnectionError();
       errorMessage = e.toString();
@@ -285,6 +334,17 @@ class AppState extends ChangeNotifier {
       latestRecap = recap;
       // Discard ephemeral in-memory session state (NFR-07).
       activeSession = null;
+      sessions = sessions
+          .map(
+            (item) => item.id == session.sessionId
+                ? ConversationSessionSummary(
+                    id: item.id,
+                    startedAt: item.startedAt,
+                    status: 'completed',
+                  )
+                : item,
+          )
+          .toList();
       await fetchDashboard();
       return recap;
     } finally {
@@ -333,12 +393,25 @@ class AppState extends ChangeNotifier {
     final type = event['type']?.toString();
 
     switch (type) {
+      case 'user_transcript':
+        final transcriptText = event['text']?.toString() ?? '';
+        if (transcriptText.isEmpty) return;
+        activeSession = session.copyWith(
+          liveTranscript: [
+            ...session.liveTranscript,
+            TranscriptEntry(role: 'learner', text: transcriptText),
+          ],
+        );
+        notifyListeners();
+        break;
       case 'ai_response':
         final replyText = event['text']?.toString() ?? '';
         final audioB64 = event['audioBase64']?.toString() ?? '';
         final updatedHistory = [...session.turnHistory];
+        final updatedTranscript = [...session.liveTranscript];
         if (replyText.isNotEmpty) {
           updatedHistory.add({'role': 'ai', 'text': replyText});
+          updatedTranscript.add(TranscriptEntry(role: 'ai', text: replyText));
         }
         final audioBytes = audioB64.isNotEmpty
             ? base64Decode(audioB64)
@@ -346,16 +419,15 @@ class AppState extends ChangeNotifier {
         activeSession = session.copyWith(
           lastAiReply: replyText,
           turnHistory: updatedHistory,
+          liveTranscript: updatedTranscript,
           isAiSpeaking: audioBytes.isNotEmpty,
         );
+        if (audioBytes.isNotEmpty) {
+          errorMessage = null;
+        }
         notifyListeners();
         if (audioBytes.isNotEmpty) {
-          _audio.playBytes(audioBytes).whenComplete(() {
-            if (activeSession != null) {
-              activeSession = activeSession!.copyWith(isAiSpeaking: false);
-              notifyListeners();
-            }
-          });
+          unawaited(_playAiAudio(audioBytes, session.sessionId));
         }
         break;
       case 'error':
@@ -364,7 +436,7 @@ class AppState extends ChangeNotifier {
         break;
       case 'coaching_moment':
         final momentJson =
-          event['moment'] as Map<String, dynamic>? ??
+            event['moment'] as Map<String, dynamic>? ??
             event['coachingMoment'] as Map<String, dynamic>? ??
             event;
         final moment = CoachingMoment.fromJson(momentJson);
@@ -388,6 +460,27 @@ class AppState extends ChangeNotifier {
     }
   }
 
+  Future<void> _playAiAudio(Uint8List bytes, String sessionId) async {
+    try {
+      await _audio.playBytes(bytes);
+    } catch (e) {
+      if (activeSession?.sessionId == sessionId) {
+        errorMessage = 'Could not play AI audio: $e';
+      }
+    } finally {
+      if (activeSession?.sessionId == sessionId) {
+        final current = activeSession!;
+        activeSession = current.copyWith(
+          isAiSpeaking: false,
+          avatarState: current.avatarState == AvatarState.greeting
+              ? AvatarState.idle
+              : current.avatarState,
+        );
+        notifyListeners();
+      }
+    }
+  }
+
   void _setConnectionError() {
     if (activeSession == null) return;
     activeSession = activeSession!.copyWith(
@@ -398,6 +491,11 @@ class AppState extends ChangeNotifier {
 
   void _setLoading(bool value) {
     isLoading = value;
+    notifyListeners();
+  }
+
+  void clearErrorMessage() {
+    errorMessage = null;
     notifyListeners();
   }
 

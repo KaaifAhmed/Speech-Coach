@@ -22,6 +22,7 @@
 | `proficiencyLevel` | `Enum` | `"beginner" \| "elementary" \| "intermediate" \| "upper_intermediate"` |
 | `interests` | `JSON Array<String>` | Topics/interests for engaging conversations |
 | `feedbackPreference` | `Enum` | `"minimal" \| "balanced" \| "detailed"` (`FR-14`) |
+| `selectedAvatarId` | `String` | Selected AI avatar (chosen in Profile Page) |
 | `createdAt` | `DateTime` | UTC timestamp |
 
 ### `ProgressAggregate`

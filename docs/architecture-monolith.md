@@ -57,8 +57,10 @@ SpeechCoach uses a **modular client-server monolith architecture** with a **Flut
 
 ### 3.1 Flutter Mobile Client
 - **Responsibilities:**
-  - Profile onboarding (`name`, `nativeLanguage`, `proficiencyLevel`, `interests`, `feedbackPreference`) and dashboard display (`NFR-02`).
-  - Topic/scenario selection, microphone capture, audio playback, non-intrusive coaching display (`FR-07`, `BR-03`), and recap cards (`FR-17`–`FR-20`).
+  - **Main Home = Conversation Page:** Opens directly to the live conversation view with an **animated AI avatar** (synchronized to conversational activity) that greets and hooks the learner immediately.
+  - **Voice & Real-Time Transcripts:** Microphone capture, **spoken AI audio playback (TTS)** synced with avatar animation, and a **small real-time transcription box** at the bottom.
+  - **Hamburger Sidebar:** Top-left hamburger menu opening a sidebar with previous conversations and high-level analytics/progress.
+  - Profile onboarding (`name`, `nativeLanguage`, `proficiencyLevel`, `interests`, `feedbackPreference`, and **AI avatar selection**), non-intrusive coaching display (`FR-07`, `BR-03`), and recap cards (`FR-17`–`FR-20`).
   - Recoverable error states on network/WebSocket failure (`FR-08`, `NFR-05`).
 
 ### 3.2 Profile Module

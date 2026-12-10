@@ -19,6 +19,10 @@ def test_uncertainty_gate_suppresses_low_stt_confidence():
     assert not should_deliver_coaching(_candidate(), 0.69, "intermediate", "balanced", 5)
 
 
+def test_uncertainty_gate_suppresses_unknown_stt_confidence():
+    assert not should_deliver_coaching(_candidate(), None, "intermediate", "balanced", 5)
+
+
 def test_uncertainty_gate_suppresses_low_coaching_confidence():
     assert not should_deliver_coaching(_candidate(confidence=0.74), 0.90, "intermediate", "balanced", 5)
 

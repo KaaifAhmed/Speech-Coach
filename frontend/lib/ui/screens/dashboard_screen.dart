@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../state/app_state.dart';
 import 'profile_settings_screen.dart';
-import 'topic_selection_screen.dart';
+import 'conversation_screen.dart';
 
 class DashboardScreen extends StatefulWidget {
   const DashboardScreen({super.key});
@@ -97,7 +97,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
               onPressed: () {
                 Navigator.of(context).push(
                   MaterialPageRoute(
-                      builder: (_) => const TopicSelectionScreen()),
+                      builder: (_) => const ConversationScreen()),
                 );
               },
               icon: const Icon(Icons.mic),

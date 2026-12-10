@@ -56,10 +56,9 @@ def get_dashboard(
     learner_id: UUID = Depends(get_current_learner_id),
     db: Session = Depends(get_db),
 ) -> DashboardResponse:
-    progress, recent_topics = service.get_dashboard(db, learner_id)
+    progress = service.get_dashboard(db, learner_id)
     return DashboardResponse(
         progress=ProgressAggregateResponse.model_validate(progress),
-        recentTopics=recent_topics,
     )
 
 

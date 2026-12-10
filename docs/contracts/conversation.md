@@ -8,7 +8,7 @@
 
 - Own the full conversation lifecycle: starting (`ConversationSession`, topic/scenario selection), performing (live voice orchestration, Coaching Filter, `CoachingMoment`), and ending (`ConversationRecap`) (`FR-03`–`FR-19`, `BR-01`–`BR-07`).
 - Abstract AI/Voice behind `VoiceConversationProvider` (dual-mode: **Cloud AI API** or **Local Models**).
-- Keep raw audio and full transcripts **ephemeral** (never persisted to the database); discard on session end (`NFR-07`). To support mid-session reconnects without server-side persistence, the client may hold the active session's turn text in-memory/ephemeral local state and resync it on reconnect, discarding it once `ConversationRecap` is generated.
+- Persist conversation turns/transcripts in the SQL database so learners can browse previous conversations in the sidebar (raw audio need not be retained).
 
 ## 2. Data Models (SQL)
 
@@ -50,15 +50,14 @@
 All REST endpoints and WebSocket connections require `Authorization: Bearer <JWT>`, with `learnerId` derived from the verified token.
 
 ### REST
-- `GET /api/topics` — Return curated topics/scenarios personalized by the authenticated learner's `interests` and `proficiencyLevel`, plus `"Open conversation"`.
-- `POST /api/sessions` — Start a new session (`{ topicOrScenario }` → `201 ConversationSession`). `topicOrScenario` may be a suggested topic or a custom topic/scenario entered by the learner in the frontend.
+- `POST /api/sessions` — Start a new session (`{ avatarId? }` → `201 { session: ConversationSession, greetingText, greetingAudioBase64 }`). `greetingAudioBase64` contains base64-encoded WAV audio. Immediately returns an AI greeting/hook tailored to the learner's `name`, `interests`, and `proficiencyLevel` (no manual topic-selection step).
 - `POST /api/sessions/{id}/end` — End session, generate `ConversationRecap`, discard ephemeral audio/transcripts, notify Profile Module (`updateProgress`), and return `ConversationRecap`.
 - `GET /api/sessions/{id}/recap` — Fetch `ConversationRecap` for a completed session.
 
 ### WebSocket (`WS /ws/sessions/{sessionId}`)
 - **Auth:** `Authorization: Bearer <JWT>` header (or token query param).
 - **Client → Server:** `audio_chunk` (`{ type, data }`), `turn_end` (`{ type }`), `resync_context` (`{ type, recentTurns }` on reconnect).
-- **Server → Client:** `ai_response` (`{ type, text, audioBase64 }`), `coaching_moment` (`{ type, moment }`), `error` (`{ type, code, recoverable: true, message }`).
+- **Server → Client:** `user_transcript` (`{ type, text }` for real-time bottom box), `ai_response` (`{ type, text, audioBase64 }`, where `audioBase64` contains base64-encoded WAV audio), `coaching_moment` (`{ type, moment }`), `error` (`{ type, code, recoverable: true, message }`).
 
 ## 4. Dual-Mode AI Abstraction (`VoiceConversationProvider`)
 
@@ -83,6 +82,8 @@ interface VoiceConversationProvider {
 }
 ```
 - **Implementations:** `CloudVoiceProvider` (online APIs) and `LocalVoiceProvider` (local STT/TTS + local LLM), selected via server config.
+- **Gemini Live cloud flow:** `CloudVoiceProvider` uses the Google GenAI SDK's async Live API WebSocket with `gemini-4-live`. It sends mono 16 kHz PCM and enables input/output audio transcription; the model's 24 kHz PCM response is wrapped as WAV for the client. A Live interaction generates the spoken response and both transcript strings, replacing separate cloud STT and TTS calls. The latest ten text turns are included as conversation context.
+- **Confidence limitation:** Gemini Live returns transcription text but no STT confidence score. Since the coaching uncertainty gate requires a score, coaching moments are suppressed in Live mode rather than assigning an invented confidence value.
 
 ## 5. Coaching Filter Logic (`BR-01`–`BR-06`)
 
