@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 
 import '../core/network/api_client.dart';
@@ -36,6 +38,7 @@ class AppState extends ChangeNotifier {
 
   StreamSubscription<Map<String, dynamic>>? _wsSub;
   StreamSubscription<Object>? _wsErrSub;
+  final BytesBuilder _streamedAiAudio = BytesBuilder(copy: false);
 
   LearnerProfile? learner;
   ProgressDashboard? dashboard;
@@ -47,6 +50,7 @@ class AppState extends ChangeNotifier {
   bool isStartingUserTurn = false;
   bool isSendingAttachedAudio = false;
   String? errorMessage;
+  Uint8List? latestReceivedAudio;
 
   String get selectedAvatarId => learner?.selectedAvatarId ?? 'avatar_1';
 
@@ -74,6 +78,8 @@ class AppState extends ChangeNotifier {
     sessionsErrorMessage = null;
     activeSession = null;
     latestRecap = null;
+    latestReceivedAudio = null;
+    _streamedAiAudio.clear();
     errorMessage = null;
     isStartingUserTurn = false;
     isSendingAttachedAudio = false;
@@ -161,6 +167,8 @@ class AppState extends ChangeNotifier {
   Future<void> startSession() async {
     _setLoading(true);
     try {
+      latestReceivedAudio = null;
+      _streamedAiAudio.clear();
       final res = await _api.post('/api/sessions') as Map<String, dynamic>;
       final sessionJson = res['session'] as Map<String, dynamic>? ?? res;
       final sessionId =
@@ -181,10 +189,11 @@ class AppState extends ChangeNotifier {
       activeSession = ActiveSessionState(
         sessionId: sessionId,
         topicOrScenario: topic,
-        avatarState: greetingText.isNotEmpty
+        avatarState: greetingAudioB64.isNotEmpty
             ? AvatarState.greeting
             : AvatarState.idle,
         connectionStatus: ConnectionStatus.connecting,
+        isAiSpeaking: greetingAudioB64.isNotEmpty,
         liveTranscript: greetingText.isNotEmpty
             ? [TranscriptEntry(role: 'ai', text: greetingText)]
             : const [],
@@ -241,18 +250,33 @@ class AppState extends ChangeNotifier {
 
   Future<void> startUserTurn() async {
     final session = activeSession;
-    if (session == null || isStartingUserTurn || session.isUserSpeaking) return;
+    if (session == null ||
+        isStartingUserTurn ||
+        isSendingAttachedAudio ||
+        session.isUserSpeaking ||
+        session.isAiSpeaking) {
+      return;
+    }
     isStartingUserTurn = true;
     errorMessage = null;
     notifyListeners();
     try {
       await _audio.startRecording(_ws.sendAudioChunk);
       if (activeSession?.sessionId == session.sessionId) {
-        activeSession = activeSession?.copyWith(isUserSpeaking: true);
+        activeSession = activeSession?.copyWith(
+          isUserSpeaking: true,
+          avatarState: AvatarState.listening,
+        );
       } else {
         await _audio.stopRecording();
       }
     } catch (e) {
+      if (activeSession?.sessionId == session.sessionId) {
+        activeSession = activeSession?.copyWith(
+          avatarState: AvatarState.idle,
+          isUserSpeaking: false,
+        );
+      }
       errorMessage = 'Could not start microphone recording: $e';
       rethrow;
     } finally {
@@ -270,6 +294,8 @@ class AppState extends ChangeNotifier {
     // Flush queued coaching moments once user finishes speaking (FR-07, BR-03).
     activeSession = currentSession!.copyWith(
       isUserSpeaking: false,
+      isAiSpeaking: true,
+      avatarState: AvatarState.processing,
       coachingMoments: [
         ...currentSession.coachingMoments,
         ...currentSession.queuedCoachingMoments,
@@ -277,7 +303,18 @@ class AppState extends ChangeNotifier {
       queuedCoachingMoments: const [],
     );
     notifyListeners();
-    _ws.sendTurnEnd();
+    try {
+      _ws.sendTurnEnd();
+    } catch (e) {
+      if (activeSession?.sessionId == session.sessionId) {
+        activeSession = activeSession?.copyWith(
+          isAiSpeaking: false,
+          avatarState: AvatarState.idle,
+        );
+        notifyListeners();
+      }
+      rethrow;
+    }
   }
 
   Future<void> sendAttachedAudio(Uint8List bytes) async {
@@ -286,6 +323,7 @@ class AppState extends ChangeNotifier {
       throw StateError('No active session.');
     }
     if (session.isUserSpeaking ||
+        session.isAiSpeaking ||
         isStartingUserTurn ||
         isSendingAttachedAudio) {
       throw StateError('Finish the current turn before attaching audio.');
@@ -298,6 +336,10 @@ class AppState extends ChangeNotifier {
     }
 
     isSendingAttachedAudio = true;
+    activeSession = session.copyWith(
+      isAiSpeaking: true,
+      avatarState: AvatarState.processing,
+    );
     errorMessage = null;
     notifyListeners();
     try {
@@ -310,6 +352,12 @@ class AppState extends ChangeNotifier {
       }
       _ws.sendTurnEnd();
     } catch (e) {
+      if (activeSession?.sessionId == session.sessionId) {
+        activeSession = activeSession?.copyWith(
+          isAiSpeaking: false,
+          avatarState: AvatarState.idle,
+        );
+      }
       errorMessage = 'Could not send attached audio: $e';
       rethrow;
     } finally {
@@ -407,6 +455,10 @@ class AppState extends ChangeNotifier {
       case 'ai_response':
         final replyText = event['text']?.toString() ?? '';
         final audioB64 = event['audioBase64']?.toString() ?? '';
+        final audioStreamComplete = event['audioStreamComplete'] == true;
+        final streamedPcm = audioStreamComplete
+            ? _streamedAiAudio.takeBytes()
+            : Uint8List(0);
         final updatedHistory = [...session.turnHistory];
         final updatedTranscript = [...session.liveTranscript];
         if (replyText.isNotEmpty) {
@@ -416,11 +468,27 @@ class AppState extends ChangeNotifier {
         final audioBytes = audioB64.isNotEmpty
             ? base64Decode(audioB64)
             : Uint8List(0);
+        final receivedAudio = audioBytes.isNotEmpty
+            ? audioBytes
+            : streamedPcm.isNotEmpty
+            ? _audio.wavFromPcm16Mono(streamedPcm)
+            : null;
+        final hasAiAudio = audioBytes.isNotEmpty || streamedPcm.isNotEmpty;
+        if (receivedAudio != null) {
+          latestReceivedAudio = receivedAudio;
+        }
         activeSession = session.copyWith(
           lastAiReply: replyText,
           turnHistory: updatedHistory,
           liveTranscript: updatedTranscript,
-          isAiSpeaking: audioBytes.isNotEmpty,
+          isAiSpeaking: audioStreamComplete
+              ? streamedPcm.isNotEmpty || audioBytes.isNotEmpty
+              : audioBytes.isNotEmpty,
+          avatarState: hasAiAudio
+              ? AvatarState.processing
+              : replyText.isNotEmpty || audioStreamComplete
+              ? AvatarState.idle
+              : session.avatarState,
         );
         if (audioBytes.isNotEmpty) {
           errorMessage = null;
@@ -428,10 +496,40 @@ class AppState extends ChangeNotifier {
         notifyListeners();
         if (audioBytes.isNotEmpty) {
           unawaited(_playAiAudio(audioBytes, session.sessionId));
+        } else if (streamedPcm.isNotEmpty) {
+          unawaited(_playAiAudio(receivedAudio!, session.sessionId));
+        } else if (audioStreamComplete) {
+          unawaited(_finishAiAudioStream(session.sessionId));
         }
+        break;
+      case 'ai_audio_chunk':
+        final pcmB64 = event['pcmBase64']?.toString() ?? '';
+        if (pcmB64.isEmpty) return;
+        _streamedAiAudio.add(base64Decode(pcmB64));
+        activeSession = session.copyWith(
+          isAiSpeaking: true,
+          avatarState: AvatarState.processing,
+        );
+        notifyListeners();
+        break;
+      case 'ai_audio_reset':
+        final partialPcm = _streamedAiAudio.takeBytes();
+        if (partialPcm.isNotEmpty) {
+          latestReceivedAudio = _audio.wavFromPcm16Mono(partialPcm);
+        }
+        unawaited(_audio.stopPlayback());
+        activeSession = session.copyWith(
+          isAiSpeaking: true,
+          avatarState: AvatarState.processing,
+        );
+        notifyListeners();
         break;
       case 'error':
         errorMessage = event['message']?.toString() ?? 'WebSocket error';
+        activeSession = session.copyWith(
+          isAiSpeaking: false,
+          avatarState: AvatarState.idle,
+        );
         notifyListeners();
         break;
       case 'coaching_moment':
@@ -454,6 +552,10 @@ class AppState extends ChangeNotifier {
         break;
       case 'ws_closed':
         if (activeSession != null) {
+          activeSession = activeSession!.copyWith(
+            isAiSpeaking: false,
+            avatarState: AvatarState.idle,
+          );
           _setConnectionError();
         }
         break;
@@ -462,23 +564,62 @@ class AppState extends ChangeNotifier {
 
   Future<void> _playAiAudio(Uint8List bytes, String sessionId) async {
     try {
-      await _audio.playBytes(bytes);
+      await _audio.playBytes(
+        bytes,
+        onPlaybackStarted: () {
+          if (activeSession?.sessionId != sessionId) return;
+          activeSession = activeSession?.copyWith(
+            avatarState: AvatarState.speaking,
+          );
+          notifyListeners();
+        },
+      );
     } catch (e) {
       if (activeSession?.sessionId == sessionId) {
         errorMessage = 'Could not play AI audio: $e';
       }
     } finally {
-      if (activeSession?.sessionId == sessionId) {
-        final current = activeSession!;
-        activeSession = current.copyWith(
-          isAiSpeaking: false,
-          avatarState: current.avatarState == AvatarState.greeting
-              ? AvatarState.idle
-              : current.avatarState,
-        );
-        notifyListeners();
-      }
+      _finishAiSpeakingState(sessionId);
     }
+  }
+
+  Future<void> _finishAiAudioStream(String sessionId) async {
+    await _audio.waitForPlayback();
+    _finishAiSpeakingState(sessionId);
+  }
+
+  Future<Uri?> saveLatestReceivedAudio() async {
+    final audio = latestReceivedAudio;
+    if (audio == null || audio.isEmpty) {
+      errorMessage = 'No received AI audio is available to save.';
+      notifyListeners();
+      return null;
+    }
+
+    try {
+      return await FilePicker.saveFile(
+        fileName:
+            'speechcoach_received_${DateTime.now().toIso8601String().replaceAll(':', '-')}.wav',
+        bytes: audio,
+        mimeType: 'audio/wav',
+        dialogTitle: 'Save received SpeechCoach audio',
+        allowedExtensions: ['wav'],
+      );
+    } catch (e) {
+      errorMessage = 'Could not save received AI audio: $e';
+      notifyListeners();
+      return null;
+    }
+  }
+
+  void _finishAiSpeakingState(String sessionId) {
+    if (activeSession?.sessionId != sessionId) return;
+    final current = activeSession!;
+    activeSession = current.copyWith(
+      isAiSpeaking: false,
+      avatarState: AvatarState.idle,
+    );
+    notifyListeners();
   }
 
   void _setConnectionError() {

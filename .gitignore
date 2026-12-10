@@ -18,3 +18,4 @@ htmlcov/
 **/build/
 .flutter-plugins-dependencies
 .flutter-plugins
+/backend/audio_dumps/

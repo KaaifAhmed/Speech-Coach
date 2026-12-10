@@ -1,4 +1,5 @@
 import base64
+import logging
 from datetime import datetime, timezone
 from uuid import UUID
 
@@ -6,10 +7,18 @@ from fastapi import HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.conversation.audio_debug import save_debug_audio_dump
 from app.conversation.models import CoachingMoment, ConversationRecap, ConversationSession, ConversationTurn
-from app.conversation.provider import get_voice_provider
+from app.conversation.provider import (
+    CloudVoiceProvider,
+    get_voice_provider,
+    pcm_to_wav,
+)
 from app.conversation.session_manager import ephemeral_session_manager
 from app.profile.service import get_learner_context, update_progress
+
+
+logger = logging.getLogger(__name__)
 
 
 def list_sessions(db: Session, learner_id: UUID) -> list[ConversationSession]:
@@ -41,16 +50,58 @@ async def start_session(
 
     learner_ctx = get_learner_context(db, learner_id)
     provider = get_voice_provider()
-    greeting_text, greeting_audio = await provider.generate_greeting_audio(learner_ctx)
-    greeting_audio_b64 = base64.b64encode(greeting_audio).decode("ascii")
+    live_conversation = None
+    persisted = False
+    try:
+        if isinstance(provider, CloudVoiceProvider):
+            live_conversation = await provider.open_live_conversation(learner_ctx, [])
+            greeting_prompt = (
+                f"Greet {learner_ctx.name}, an {learner_ctx.proficiency_level} "
+                f"English learner who is interested in "
+                f"{', '.join(learner_ctx.interests)}. Open a natural conversation "
+                "in one or two short, warm sentences."
+            )
+            greeting_result = await live_conversation.generate_text_response(
+                greeting_prompt
+            )
+            greeting_text = greeting_result.output_text.strip()
+            if not greeting_text or not greeting_result.audio_data:
+                raise RuntimeError("Gemini Live did not return greeting text and audio.")
+            greeting_audio = pcm_to_wav(greeting_result.audio_data)
+        else:
+            greeting_text, greeting_audio = await provider.generate_greeting_audio(
+                learner_ctx
+            )
 
-    db.add(ConversationTurn(session_id=session.id, role="ai", text=greeting_text))
-    db.commit()
-    db.refresh(session)
+        if isinstance(provider, CloudVoiceProvider):
+            try:
+                dump_path = await save_debug_audio_dump(
+                    session.id,
+                    greeting_audio,
+                    "greeting",
+                )
+                logger.info("Saved Gemini Live greeting audio to %s", dump_path)
+            except OSError:
+                logger.exception("Could not save Gemini Live greeting audio dump")
 
-    ephemeral_session_manager.get_or_create(session.id)
-    ephemeral_session_manager.append_turn(session.id, "ai", greeting_text)
-    return session, greeting_text, greeting_audio_b64
+        greeting_audio_b64 = base64.b64encode(greeting_audio).decode("ascii")
+
+        db.add(ConversationTurn(session_id=session.id, role="ai", text=greeting_text))
+        db.commit()
+        db.refresh(session)
+
+        ephemeral_session_manager.get_or_create(session.id)
+        ephemeral_session_manager.append_turn(session.id, "ai", greeting_text)
+        if live_conversation is not None:
+            ephemeral_session_manager.set_live_conversation(
+                session.id,
+                live_conversation,
+            )
+        persisted = True
+        return session, greeting_text, greeting_audio_b64
+    finally:
+        if live_conversation is not None and not persisted:
+            await live_conversation.close()
 
 
 def get_owned_session(db: Session, session_id: UUID, learner_id: UUID) -> ConversationSession:
@@ -64,10 +115,17 @@ def get_owned_session(db: Session, session_id: UUID, learner_id: UUID) -> Conver
     return session
 
 
-def end_session(db: Session, session_id: UUID, learner_id: UUID) -> ConversationRecap:
+async def end_session(db: Session, session_id: UUID, learner_id: UUID) -> ConversationRecap:
     """End an active session, generate ConversationRecap, discard ephemeral state, and notify Profile."""
     session = get_owned_session(db, session_id, learner_id)
+    pending_live_conversation = ephemeral_session_manager.take_live_conversation(
+        session.id
+    )
+    if pending_live_conversation is not None:
+        await pending_live_conversation.close()
+
     if session.status == "completed" and session.recap is not None:
+        ephemeral_session_manager.discard_session(session.id)
         return session.recap
 
     now = datetime.now(timezone.utc)

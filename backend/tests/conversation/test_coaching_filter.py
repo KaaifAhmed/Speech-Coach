@@ -1,5 +1,5 @@
 from app.conversation.coaching_filter import should_deliver_coaching
-from app.conversation.provider import CandidateCoaching
+from app.conversation.provider import CandidateCoaching, GEMINI_LIVE_STT_CONFIDENCE_PROXY
 
 
 def _candidate(
@@ -21,6 +21,16 @@ def test_uncertainty_gate_suppresses_low_stt_confidence():
 
 def test_uncertainty_gate_suppresses_unknown_stt_confidence():
     assert not should_deliver_coaching(_candidate(), None, "intermediate", "balanced", 5)
+
+
+def test_gemini_live_confidence_proxy_allows_coaching_candidate():
+    assert should_deliver_coaching(
+        _candidate(),
+        GEMINI_LIVE_STT_CONFIDENCE_PROXY,
+        "intermediate",
+        "balanced",
+        5,
+    )
 
 
 def test_uncertainty_gate_suppresses_low_coaching_confidence():

@@ -43,6 +43,16 @@ class _ConversationScreenState extends State<ConversationScreen> {
     }
   }
 
+  Future<void> _saveReceivedAudio(
+    BuildContext context,
+    AppState appState,
+  ) async {
+    final uri = await appState.saveLatestReceivedAudio();
+    if (!context.mounted || uri == null) return;
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text('Saved received audio to $uri')));
+  }
+
   Future<void> _toggleMicrophone(
     BuildContext context,
     AppState appState,
@@ -71,11 +81,21 @@ class _ConversationScreenState extends State<ConversationScreen> {
   Widget build(BuildContext context) {
     final appState = context.watch<AppState>();
     final session = appState.activeSession;
+    final microphoneDisabled =
+        appState.isStartingUserTurn ||
+        appState.isSendingAttachedAudio ||
+        session?.isAiSpeaking == true;
 
     return Scaffold(
       appBar: AppBar(
         title: const Text('SpeechCoach'),
         actions: [
+          if (appState.latestReceivedAudio != null)
+            IconButton(
+              tooltip: 'Save last received audio',
+              onPressed: () => _saveReceivedAudio(context, appState),
+              icon: const Icon(Icons.download),
+            ),
           if (session != null)
             TextButton(
               onPressed: appState.isLoading ? null : () => _endSession(context),
@@ -91,71 +111,68 @@ class _ConversationScreenState extends State<ConversationScreen> {
         ],
       ),
       drawer: const ConversationDrawer(),
-      body: session == null
-          ? Center(
-              child: appState.isLoading
-                  ? const CircularProgressIndicator()
-                  : FilledButton.icon(
-                      onPressed: () => appState.startSession(),
-                      icon: const Icon(Icons.mic),
-                      label: const Text('Start Conversation'),
-                    ),
-            )
-          : Column(
-              children: [
-                if (appState.errorMessage != null)
-                  MaterialBanner(
-                    content: Text(appState.errorMessage!),
-                    actions: [
-                      TextButton(
-                        onPressed: () => appState.clearErrorMessage(),
-                        child: const Text('Dismiss'),
+      body: SafeArea(
+        top: false,
+        child: session == null
+            ? Center(
+                child: appState.isLoading
+                    ? const CircularProgressIndicator()
+                    : FilledButton.icon(
+                        onPressed: () => appState.startSession(),
+                        icon: const Icon(Icons.mic),
+                        label: const Text('Start Conversation'),
                       ),
-                    ],
+              )
+            : Column(
+                children: [
+                  if (appState.errorMessage != null)
+                    MaterialBanner(
+                      content: Text(appState.errorMessage!),
+                      actions: [
+                        TextButton(
+                          onPressed: () => appState.clearErrorMessage(),
+                          child: const Text('Dismiss'),
+                        ),
+                      ],
+                    ),
+                  if (session.connectionStatus == ConnectionStatus.error)
+                    ConnectionBanner(
+                      onRetry: appState.retryConnection,
+                      onEndAndSave: () => _endSession(context),
+                    ),
+                  Expanded(
+                    child: Center(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: AiAvatarWidget(
+                          avatarId: appState.selectedAvatarId,
+                          avatarState: session.avatarState,
+                        ),
+                      ),
+                    ),
                   ),
-                if (session.connectionStatus == ConnectionStatus.error)
-                  ConnectionBanner(
-                    onRetry: appState.retryConnection,
-                    onEndAndSave: () => _endSession(context),
-                  ),
-                const SizedBox(height: 12),
-                AiAvatarWidget(
-                  avatarId: appState.selectedAvatarId,
-                  avatarState: session.avatarState,
-                ),
-                const SizedBox(height: 12),
-                Expanded(
-                  child: session.coachingMoments.isEmpty
-                      ? const Center(
-                          child: Padding(
-                            padding: EdgeInsets.symmetric(horizontal: 24),
-                            child: Text(
-                              'Speak naturally. Coaching tips will appear here after your turn.',
-                              textAlign: TextAlign.center,
+                  const SizedBox(height: 12),
+                  TranscriptionBox(entries: session.liveTranscript),
+                  if (session.coachingMoments.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxHeight: 160),
+                        child: SingleChildScrollView(
+                          child: CoachingMomentCard(
+                            moment: session.coachingMoments.last,
+                            onFlag: () => appState.flagFeedback(
+                              targetType: 'coaching_moment',
+                              targetId: session.coachingMoments.last.id,
                             ),
                           ),
-                        )
-                      : ListView.builder(
-                          padding: const EdgeInsets.symmetric(horizontal: 16),
-                          itemCount: session.coachingMoments.length,
-                          itemBuilder: (context, index) {
-                            final moment = session.coachingMoments[index];
-                            return CoachingMomentCard(
-                              moment: moment,
-                              onFlag: () => appState.flagFeedback(
-                                targetType: 'coaching_moment',
-                                targetId: moment.id,
-                              ),
-                            );
-                          },
                         ),
-                ),
-                TranscriptionBox(entries: session.liveTranscript),
-                SafeArea(
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 16),
+                      ),
+                    ),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 12),
                     child: GestureDetector(
-                      onTap: appState.isStartingUserTurn
+                      onTap: microphoneDisabled
                           ? null
                           : () => _toggleMicrophone(
                               context,
@@ -166,9 +183,12 @@ class _ConversationScreenState extends State<ConversationScreen> {
                         radius: 34,
                         backgroundColor: session.isUserSpeaking
                             ? Theme.of(context).colorScheme.error
+                            : microphoneDisabled
+                            ? Theme.of(context).colorScheme.onSurface
+                                  .withValues(alpha: 0.38)
                             : Theme.of(context).colorScheme.primary,
                         child: Icon(
-                          appState.isStartingUserTurn
+                          microphoneDisabled && !session.isUserSpeaking
                               ? Icons.hourglass_top
                               : session.isUserSpeaking
                               ? Icons.stop
@@ -179,9 +199,9 @@ class _ConversationScreenState extends State<ConversationScreen> {
                       ),
                     ),
                   ),
-                ),
-              ],
-            ),
+                ],
+              ),
+      ),
     );
   }
 }

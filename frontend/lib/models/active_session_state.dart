@@ -2,14 +2,11 @@ import 'coaching_moment.dart';
 
 enum ConnectionStatus { connecting, connected, reconnecting, error }
 
-enum AvatarState { idle, greeting, listening, speaking }
+enum AvatarState { idle, greeting, listening, processing, speaking }
 
 /// A single entry in the live real-time transcription box.
 class TranscriptEntry {
-  const TranscriptEntry({
-    required this.role,
-    required this.text,
-  });
+  const TranscriptEntry({required this.role, required this.text});
 
   final String role; // 'learner' | 'ai'
   final String text;

@@ -40,12 +40,14 @@ dependencies:
   flutter_secure_storage: ^11.2.0
   provider: ^6.1.5+1
   record: ^7.2.0
+  audio_session: ^0.2.4
   just_audio: ^0.10.6
   file_picker: ^13.5.0
 
 dev_dependencies:
   flutter_test:
     sdk: flutter
+  plugin_platform_interface: ^2.1.8
 
   # The "flutter_lints" package below contains a set of recommended lints to
   # encourage good coding practices. The lint set provided by the package is

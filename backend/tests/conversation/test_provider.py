@@ -1,33 +1,21 @@
-import base64
 import asyncio
 import io
 import wave
+from collections.abc import AsyncIterator
 from types import SimpleNamespace
 from uuid import UUID
 
-from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
-
 from app.config import settings
-from app.conversation.provider import CloudVoiceProvider, MockVoiceProvider
+from app.conversation.provider import (
+    GEMINI_LIVE_STT_CONFIDENCE_PROXY,
+    CandidateCoaching,
+    CloudVoiceProvider,
+    GeminiLiveConnectionClosedError,
+    LiveTurnUpdate,
+    MockVoiceProvider,
+    ReplyAndCoachingResult,
+)
 from app.profile.service import LearnerContext
-
-
-class _GreetingLLM:
-    def __init__(self, content: str | list[dict[str, object]] = "Hello there!") -> None:
-        self.messages: list[SystemMessage | HumanMessage] = []
-        self.content = content
-
-    async def ainvoke(self, messages: list[SystemMessage | HumanMessage]) -> AIMessage:
-        self.messages = messages
-        return AIMessage(content=self.content)
-
-
-def _create_provider(monkeypatch, llm: _GreetingLLM) -> CloudVoiceProvider:
-    monkeypatch.setattr(
-        "app.conversation.provider.init_chat_model",
-        lambda **kwargs: llm,
-    )
-    return CloudVoiceProvider()
 
 
 def _learner_context() -> LearnerContext:
@@ -40,146 +28,119 @@ def _learner_context() -> LearnerContext:
     )
 
 
-def test_cloud_greeting_includes_user_content(monkeypatch):
-    llm = _GreetingLLM()
-    provider = _create_provider(monkeypatch, llm)
+class _LiveSession:
+    def __init__(self, response):
+        self.response = response
+        self.sent = []
 
-    greeting = asyncio.run(provider.generate_greeting(_learner_context()))
+    async def __aenter__(self):
+        return self
 
-    assert greeting == "Hello there!"
-    assert any(isinstance(message, SystemMessage) for message in llm.messages)
-    assert any(isinstance(message, HumanMessage) for message in llm.messages)
+    async def __aexit__(self, exc_type, exc_value, traceback):
+        return False
+
+    async def send_realtime_input(self, **kwargs):
+        self.sent.append(kwargs)
+
+    async def receive(self):
+        yield self.response
 
 
-def test_cloud_greeting_extracts_text_from_content_blocks(monkeypatch):
-    llm = _GreetingLLM(
-        content=[
-            {
-                "type": "text",
-                "text": "Hi Sam! What do you enjoy talking about?",
-                "extras": {"signature": "provider metadata"},
-            },
-        ]
+def _server_response(
+    *,
+    input_text=None,
+    output_text="Hello there!",
+    audio_data=b"\x00\x00" * 8,
+):
+    return SimpleNamespace(
+        server_content=SimpleNamespace(
+            input_transcription=(
+                SimpleNamespace(text=input_text) if input_text is not None else None
+            ),
+            output_transcription=(
+                SimpleNamespace(text=output_text) if output_text is not None else None
+            ),
+            model_turn=SimpleNamespace(
+                parts=[
+                    SimpleNamespace(
+                        inline_data=(
+                            SimpleNamespace(data=audio_data) if audio_data else None
+                        )
+                    )
+                ]
+            ),
+            turn_complete=True,
+        )
     )
-    provider = _create_provider(monkeypatch, llm)
-
-    greeting = asyncio.run(provider.generate_greeting(_learner_context()))
-
-    assert greeting == "Hi Sam! What do you enjoy talking about?"
 
 
-def test_cloud_speech_synthesis_returns_decoded_tts_audio(monkeypatch):
-    audio_responses = [
-        b"RIFF\x00\x00\x00\x00WAVE one",
-        b"RIFF\x00\x00\x00\x00WAVE two",
-    ]
-
-    class _Interactions:
-        requests = []
-
-        async def create(self, **kwargs):
-            self.requests.append(kwargs)
-            return SimpleNamespace(
-                output_audio=SimpleNamespace(
-                    data=base64.b64encode(audio_responses[len(self.requests) - 1]).decode("ascii"),
-                )
-            )
-
-    class _AsyncClient:
-        def __init__(self):
-            self.interactions = _Interactions()
-            self.closed = False
-
-        async def aclose(self):
-            self.closed = True
-
-    async_client = _AsyncClient()
+def _create_provider(monkeypatch, response) -> tuple[CloudVoiceProvider, _LiveSession, dict]:
     monkeypatch.setattr(
-        "app.conversation.provider.genai.Client",
-        lambda **kwargs: SimpleNamespace(aio=async_client),
+        "app.conversation.provider.init_chat_model",
+        lambda **kwargs: object(),
     )
-    provider = _create_provider(monkeypatch, _GreetingLLM())
-
-    async def synthesize_two_replies():
-        return [
-            await provider.synthesize_speech("Hello!"),
-            await provider.synthesize_speech("How are you?"),
-        ]
-
-    results = asyncio.run(synthesize_two_replies())
-
-    assert results == audio_responses
-    assert [
-        request["input"][0]["content"][0]["text"]
-        for request in async_client.interactions.requests
-    ] == ["Hello!", "How are you?"]
-    assert all(
-        request["response_format"] == {"type": "audio"}
-        and request["model"] == settings.tts_model
-        for request in async_client.interactions.requests
-    )
-    assert async_client.closed
-
-
-def test_cloud_live_audio_turn_returns_transcripts_and_wav(monkeypatch):
-    class _LiveSession:
-        def __init__(self):
-            self.sent = []
-
-        async def __aenter__(self):
-            return self
-
-        async def __aexit__(self, exc_type, exc_value, traceback):
-            return False
-
-        async def send_realtime_input(self, **kwargs):
-            self.sent.append(kwargs)
-
-        async def receive(self):
-            yield SimpleNamespace(
-                server_content=SimpleNamespace(
-                    input_transcription=SimpleNamespace(text="I like music."),
-                    output_transcription=SimpleNamespace(text="That sounds great!"),
-                    model_turn=SimpleNamespace(
-                        parts=[
-                            SimpleNamespace(
-                                inline_data=SimpleNamespace(data=b"\x00\x00" * 8)
-                            )
-                        ]
-                    ),
-                    turn_complete=True,
-                )
-            )
+    live_session = _LiveSession(response)
+    capture = {}
 
     class _Live:
-        def __init__(self, session):
-            self.session = session
-            self.model = None
-            self.config = None
-
         def connect(self, *, model, config):
-            self.model = model
-            self.config = config
-            return self.session
+            capture["model"] = model
+            capture["config"] = config
+            return live_session
 
-    class _AsyncClient:
-        def __init__(self, live):
-            self.live = live
-            self.closed = False
+    async def close_client():
+        capture["client_closed"] = True
 
-        async def aclose(self):
-            self.closed = True
-
-    live_session = _LiveSession()
-    live = _Live(live_session)
-    async_client = _AsyncClient(live)
     monkeypatch.setattr(
         "app.conversation.provider.genai.Client",
         lambda **kwargs: SimpleNamespace(
-            aio=SimpleNamespace(live=live, aclose=async_client.aclose)
+            aio=SimpleNamespace(live=_Live(), aclose=close_client)
         ),
     )
-    provider = _create_provider(monkeypatch, _GreetingLLM())
+    return CloudVoiceProvider(), live_session, capture
+
+
+def test_cloud_greeting_uses_live_audio_and_transcription(monkeypatch):
+    provider, live_session, capture = _create_provider(
+        monkeypatch, _server_response(output_text="Hi Sam, what music do you enjoy?")
+    )
+
+    greeting, audio = asyncio.run(provider.generate_greeting_audio(_learner_context()))
+
+    assert greeting == "Hi Sam, what music do you enjoy?"
+    with wave.open(io.BytesIO(audio), "rb") as wav:
+        assert wav.getframerate() == 24000
+        assert wav.getnframes() == 8
+    assert capture["model"] == settings.gemini_live_model
+    assert capture["config"].response_modalities == ["AUDIO"]
+    assert capture["config"].output_audio_transcription is not None
+    assert live_session.sent[0]["text"].startswith("Greet Sam")
+    assert capture["client_closed"]
+
+
+def test_cloud_audio_turn_uses_live_transcript_and_pcm_audio(monkeypatch):
+    provider, live_session, capture = _create_provider(
+        monkeypatch,
+        _server_response(
+            input_text="I like music.",
+            output_text="That sounds great!",
+        ),
+    )
+    coaching_calls = []
+
+    async def generate_coaching(**kwargs):
+        coaching_calls.append(kwargs)
+        return ReplyAndCoachingResult(
+            reply_text="unused generated reply",
+            candidate_coaching=CandidateCoaching(
+                feedback_area="vocabulary",
+                guidance_type="naturalness_suggestion",
+                guidance_summary="Try 'enjoy' instead of 'like' here.",
+                confidence=0.9,
+            ),
+        )
+
+    provider.generate_reply_and_coaching = generate_coaching
 
     result = asyncio.run(
         provider.respond_to_audio(
@@ -190,18 +151,175 @@ def test_cloud_live_audio_turn_returns_transcripts_and_wav(monkeypatch):
     )
 
     assert result.transcription.text == "I like music."
-    assert result.transcription.confidence is None
+    assert result.transcription.confidence == GEMINI_LIVE_STT_CONFIDENCE_PROXY
     assert result.response.reply_text == "That sounds great!"
+    assert result.response.candidate_coaching is not None
+    assert result.response.candidate_coaching.feedback_area == "vocabulary"
+    assert coaching_calls[0]["stt_confidence"] == GEMINI_LIVE_STT_CONFIDENCE_PROXY
     with wave.open(io.BytesIO(result.audio_bytes), "rb") as wav:
         assert wav.getframerate() == 24000
         assert wav.getnframes() == 8
-    assert live.model == settings.gemini_live_model
-    assert live.config.response_modalities == ["AUDIO"]
-    assert live.config.input_audio_transcription is not None
-    assert live.config.output_audio_transcription is not None
+    assert capture["model"] == settings.gemini_live_model
+    assert capture["config"].input_audio_transcription is not None
+    assert capture["config"].output_audio_transcription is not None
     assert live_session.sent[0]["audio"].mime_type == "audio/pcm;rate=16000"
     assert live_session.sent[1] == {"audio_stream_end": True}
-    assert async_client.closed
+    assert capture["client_closed"]
+
+
+def test_persistent_live_conversation_streams_input_and_output(monkeypatch):
+    class _StreamingSession:
+        def __init__(self):
+            self.sent = []
+            self.responses: asyncio.Queue[object] = asyncio.Queue()
+            self.closed = False
+
+        async def send_client_content(self, **kwargs):
+            self.sent.append({"context": kwargs})
+
+        async def send_realtime_input(self, **kwargs):
+            self.sent.append(kwargs)
+            if kwargs.get("text"):
+                await self.responses.put(
+                    _server_response(
+                        output_text="Welcome, Sam!",
+                        audio_data=b"\x00\x00" * 2,
+                    )
+                )
+            elif kwargs.get("audio_stream_end"):
+                await self.responses.put(
+                    _server_response(
+                        input_text="hello there",
+                        output_text="Nice to hear from you.",
+                        audio_data=b"\x00\x00" * 4,
+                    )
+                )
+
+        async def receive(self) -> AsyncIterator[object]:
+            while True:
+                yield await self.responses.get()
+
+    class _ContextManager:
+        def __init__(self, session):
+            self.session = session
+
+        async def __aenter__(self):
+            return self.session
+
+        async def __aexit__(self, exc_type, exc_value, traceback):
+            self.session.closed = True
+            return False
+
+    live_session = _StreamingSession()
+    capture = {}
+
+    class _Live:
+        def connect(self, *, model, config):
+            capture["model"] = model
+            capture["config"] = config
+            return _ContextManager(live_session)
+
+    async def close_client():
+        capture["client_closed"] = True
+
+    monkeypatch.setattr(
+        "app.conversation.provider.init_chat_model",
+        lambda **kwargs: object(),
+    )
+    monkeypatch.setattr(
+        "app.conversation.provider.genai.Client",
+        lambda **kwargs: SimpleNamespace(
+            aio=SimpleNamespace(live=_Live(), aclose=close_client)
+        ),
+    )
+    provider = CloudVoiceProvider()
+
+    async def run_turn():
+        conversation = await provider.open_live_conversation(
+            _learner_context(),
+            [
+                SimpleNamespace(role="ai", text="Welcome back!"),
+            ],
+        )
+        greeting = await conversation.generate_text_response("Greet Sam.")
+        assert greeting.output_text == "Welcome, Sam!"
+        assert greeting.audio_data == b"\x00\x00" * 2
+        await conversation.send_audio_chunk(b"\x01\x00" * 4)
+        assert live_session.sent[2]["audio"].mime_type == "audio/pcm;rate=16000"
+        updates = [update async for update in conversation.finish_audio_turn()]
+        await conversation.close()
+        return updates
+
+    updates = asyncio.run(run_turn())
+
+    assert capture["model"] == settings.gemini_live_model
+    assert live_session.sent[0]["context"]["turns"][0].role == "model"
+    assert live_session.sent[0]["context"]["turn_complete"] is False
+    assert live_session.sent[1] == {"text": "Greet Sam."}
+    assert live_session.sent[-1] == {"audio_stream_end": True}
+    assert len(updates) == 1
+    assert updates[0] == LiveTurnUpdate(
+        input_transcription="hello there",
+        output_transcription="Nice to hear from you.",
+        audio_chunk=b"\x00\x00" * 4,
+        turn_complete=True,
+    )
+    assert live_session.closed
+    assert capture["client_closed"]
+
+
+def test_persistent_live_conversation_reports_clean_disconnect(monkeypatch):
+    class _ClosedSession:
+        async def send_realtime_input(self, **kwargs):
+            pass
+
+        async def receive(self) -> AsyncIterator[object]:
+            if False:
+                yield None
+
+    class _ContextManager:
+        async def __aenter__(self):
+            return _ClosedSession()
+
+        async def __aexit__(self, exc_type, exc_value, traceback):
+            return False
+
+    capture = {}
+
+    class _Live:
+        def connect(self, *, model, config):
+            return _ContextManager()
+
+    async def close_client():
+        capture["client_closed"] = True
+
+    monkeypatch.setattr(
+        "app.conversation.provider.init_chat_model",
+        lambda **kwargs: object(),
+    )
+    monkeypatch.setattr(
+        "app.conversation.provider.genai.Client",
+        lambda **kwargs: SimpleNamespace(
+            aio=SimpleNamespace(live=_Live(), aclose=close_client)
+        ),
+    )
+    provider = CloudVoiceProvider()
+
+    async def run_turn():
+        conversation = await provider.open_live_conversation(_learner_context(), [])
+        await asyncio.sleep(0)
+        assert conversation.is_closed
+        try:
+            async for _ in conversation.finish_audio_turn():
+                pass
+        except GeminiLiveConnectionClosedError:
+            pass
+        else:
+            raise AssertionError("Expected a disconnect before turn completion")
+        await conversation.close()
+
+    asyncio.run(run_turn())
+    assert capture["client_closed"]
 
 
 def test_mock_speech_synthesis_returns_wav_audio():

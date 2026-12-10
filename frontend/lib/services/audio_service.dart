@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:audio_session/audio_session.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:record/record.dart';
 
@@ -12,8 +13,11 @@ class AudioService {
 
   AudioRecorder? _recorder;
   AudioPlayer? _player;
+  AudioSession? _audioSession;
+  bool _audioSessionConfigured = false;
   StreamSubscription<Uint8List>? _micSub;
   Future<void> _playbackQueue = Future<void>.value();
+  int _playbackGeneration = 0;
 
   AudioRecorder get _audioRecorder => _recorder ??= AudioRecorder();
   AudioPlayer get _audioPlayer => _player ??= AudioPlayer();
@@ -37,18 +41,94 @@ class AudioService {
     _micSub = null;
   }
 
-  Future<void> playBytes(Uint8List bytes) {
+  Future<void> playBytes(
+    Uint8List bytes, {
+    void Function()? onPlaybackStarted,
+  }) {
+    final generation = _playbackGeneration;
     final playback = _playbackQueue.then((_) async {
+      if (generation != _playbackGeneration) return;
       final player = _audioPlayer;
       await player.stop();
+      if (generation != _playbackGeneration) return;
+      await _preparePlaybackSession();
       await player.setAudioSource(
-        _BytesAudioSource(bytes),
+        BytesWavAudioSource(bytes),
         initialPosition: Duration.zero,
       );
-      await player.play();
+      StreamSubscription<PlayerState>? playbackStateSubscription;
+      if (onPlaybackStarted != null) {
+        var notified = false;
+        playbackStateSubscription = player.playerStateStream.listen((state) {
+          if (!notified &&
+              state.playing &&
+              state.processingState == ProcessingState.ready) {
+            notified = true;
+            onPlaybackStarted();
+          }
+        });
+      }
+      try {
+        await player.play();
+      } finally {
+        await playbackStateSubscription?.cancel();
+      }
     });
     _playbackQueue = playback.catchError((Object _) {});
     return playback;
+  }
+
+  Future<void> waitForPlayback() => _playbackQueue;
+
+  Future<void> _preparePlaybackSession() async {
+    final session = _audioSession ??= await AudioSession.instance;
+    if (!_audioSessionConfigured) {
+      await session.configure(const AudioSessionConfiguration.speech());
+      _audioSessionConfigured = true;
+    }
+    if (!await session.setActive(true)) {
+      throw StateError('Could not activate the audio playback session.');
+    }
+  }
+
+  Uint8List wavFromPcm16Mono(Uint8List pcm, {int sampleRate = 24000}) {
+    if (pcm.length.isOdd) {
+      throw ArgumentError.value(
+        pcm.length,
+        'pcm.length',
+        'Must contain whole PCM frames',
+      );
+    }
+    final wav = Uint8List(44 + pcm.length);
+    final header = ByteData.sublistView(wav);
+    void writeAscii(int offset, String value) {
+      for (var i = 0; i < value.length; i++) {
+        header.setUint8(offset + i, value.codeUnitAt(i));
+      }
+    }
+
+    writeAscii(0, 'RIFF');
+    header.setUint32(4, 36 + pcm.length, Endian.little);
+    writeAscii(8, 'WAVE');
+    writeAscii(12, 'fmt ');
+    header.setUint32(16, 16, Endian.little);
+    header.setUint16(20, 1, Endian.little);
+    header.setUint16(22, 1, Endian.little);
+    header.setUint32(24, sampleRate, Endian.little);
+    header.setUint32(28, sampleRate * 2, Endian.little);
+    header.setUint16(32, 2, Endian.little);
+    header.setUint16(34, 16, Endian.little);
+    writeAscii(36, 'data');
+    header.setUint32(40, pcm.length, Endian.little);
+    wav.setRange(44, wav.length, pcm);
+    return wav;
+  }
+
+  Future<void> stopPlayback() async {
+    _playbackGeneration++;
+    if (_player != null) {
+      await _audioPlayer.stop();
+    }
   }
 
   void dispose() {
@@ -58,19 +138,18 @@ class AudioService {
   }
 }
 
-class _BytesAudioSource extends StreamAudioSource {
-  _BytesAudioSource(this._bytes);
+class BytesWavAudioSource extends StreamAudioSource {
+  BytesWavAudioSource(this._bytes);
   final Uint8List _bytes;
 
   @override
   Future<StreamAudioResponse> request([int? start, int? end]) async {
-    final s = start ?? 0;
-    final e = end ?? _bytes.length;
     return StreamAudioResponse(
+      rangeRequestsSupported: false,
       sourceLength: _bytes.length,
-      contentLength: e - s,
-      offset: s,
-      stream: Stream.value(_bytes.sublist(s, e)),
+      contentLength: _bytes.length,
+      offset: null,
+      stream: Stream.value(_bytes),
       contentType: 'audio/wav',
     );
   }

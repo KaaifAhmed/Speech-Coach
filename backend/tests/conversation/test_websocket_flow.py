@@ -1,3 +1,4 @@
+import asyncio
 import base64
 from uuid import UUID, uuid4
 
@@ -5,15 +6,162 @@ import jwt
 from fastapi.testclient import TestClient
 
 from app.config import settings
+from app.conversation.provider import (
+    CloudVoiceProvider,
+    GeminiLiveConnectionClosedError,
+    LiveTurnUpdate,
+    ReplyAndCoachingResult,
+)
+from app.conversation import router as conversation_router
+from app.conversation.router import _open_live_for_buffered_audio
 from app.conversation.session_manager import ephemeral_session_manager
 from app.database import Base, engine
 from app.main import app
+from app.profile.service import LearnerContext
 
 
 def setup_module():
     settings.voice_provider_mode = "mock"
     Base.metadata.drop_all(bind=engine)
     Base.metadata.create_all(bind=engine)
+
+
+def test_reopening_live_replays_all_buffered_audio(monkeypatch):
+    history = []
+    audio = bytes(range(256)) * 70
+    replayed_chunks = []
+    learner_context = LearnerContext(
+        learner_id=UUID(int=1),
+        name="Sam",
+        proficiency_level="intermediate",
+        interests=["music"],
+        feedback_preference="balanced",
+    )
+
+    class _LiveConversation:
+        async def send_audio_chunk(self, chunk):
+            replayed_chunks.append(chunk)
+
+        async def close(self):
+            pass
+
+    class _Provider(CloudVoiceProvider):
+        async def open_live_conversation(self, learner_context, in_memory_history):
+            assert in_memory_history is history
+            return _LiveConversation()
+
+    monkeypatch.setattr(
+        "app.conversation.provider.init_chat_model",
+        lambda **kwargs: object(),
+    )
+    conversation = asyncio.run(
+        _open_live_for_buffered_audio(
+            _Provider(),
+            learner_context=learner_context,
+            history=history,
+            audio_bytes=audio,
+        )
+    )
+
+    assert conversation is not None
+    assert b"".join(replayed_chunks) == audio
+    assert [len(chunk) for chunk in replayed_chunks] == [8192, 8192, 1536]
+
+
+def test_websocket_recovers_closed_live_connection_and_replays_turn(monkeypatch):
+    class _ExpiredLiveConversation:
+        is_closed = False
+
+        async def send_audio_chunk(self, chunk):
+            raise GeminiLiveConnectionClosedError(
+                "Gemini Live connection is closed."
+            )
+
+        async def close(self):
+            pass
+
+    class _RecoveredLiveConversation:
+        is_closed = False
+
+        def __init__(self):
+            self.received_audio = bytearray()
+
+        async def send_audio_chunk(self, chunk):
+            self.received_audio.extend(chunk)
+
+        async def finish_audio_turn(self):
+            yield LiveTurnUpdate(
+                input_transcription="hello",
+                output_transcription="Hi there!",
+                turn_complete=True,
+            )
+
+        async def close(self):
+            pass
+
+    monkeypatch.setattr(
+        "app.conversation.provider.init_chat_model",
+        lambda **kwargs: object(),
+    )
+    provider = CloudVoiceProvider()
+    recovered_conversation = _RecoveredLiveConversation()
+    open_calls = 0
+
+    async def open_live_conversation(learner_context, history):
+        nonlocal open_calls
+        open_calls += 1
+        if open_calls == 1:
+            return _ExpiredLiveConversation()
+        return recovered_conversation
+
+    async def generate_reply_and_coaching(**kwargs):
+        return ReplyAndCoachingResult(reply_text="unused")
+
+    monkeypatch.setattr(provider, "open_live_conversation", open_live_conversation)
+    monkeypatch.setattr(
+        provider,
+        "generate_reply_and_coaching",
+        generate_reply_and_coaching,
+    )
+    monkeypatch.setattr(conversation_router, "get_voice_provider", lambda: provider)
+
+    learner_id = str(uuid4())
+    token = jwt.encode(
+        {"sub": learner_id},
+        settings.jwt_secret,
+        algorithm=settings.jwt_algorithm,
+    )
+    headers = {"Authorization": f"Bearer {token}"}
+    audio = b"\x01\x00" * 8
+
+    with TestClient(app) as client:
+        response = client.post(
+            "/api/sessions",
+            json={"topicOrScenario": "Travel"},
+            headers=headers,
+        )
+        assert response.status_code == 201
+        session_id = response.json()["id"]
+
+        with client.websocket_connect(
+            f"/ws/sessions/{session_id}",
+            headers=headers,
+        ) as websocket:
+            websocket.send_json(
+                {
+                    "type": "audio_chunk",
+                    "data": base64.b64encode(audio).decode("ascii"),
+                }
+            )
+            websocket.send_json({"type": "turn_end"})
+
+            assert websocket.receive_json()["type"] == "user_transcript"
+            ai_response = websocket.receive_json()
+            assert ai_response["type"] == "ai_response"
+            assert ai_response["text"] == "Hi there!"
+
+    assert open_calls == 2
+    assert bytes(recovered_conversation.received_audio) == audio
 
 
 def test_websocket_turn_and_ephemeral_cleanup():

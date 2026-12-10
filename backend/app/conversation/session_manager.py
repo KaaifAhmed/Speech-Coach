@@ -1,6 +1,7 @@
 from dataclasses import dataclass, field
 from uuid import UUID
 
+from app.conversation.provider import GeminiLiveConversation
 from app.conversation.schemas import Turn
 
 
@@ -11,6 +12,7 @@ class EphemeralSessionState:
     audio_buffer: bytearray = field(default_factory=bytearray)
     history: list[Turn] = field(default_factory=list)
     turns_since_last_coaching: int = 99  # allow coaching on first eligible turn
+    live_conversation: GeminiLiveConversation | None = None
 
 
 class EphemeralSessionManager:
@@ -41,6 +43,22 @@ class EphemeralSessionManager:
     def resync_context(self, session_id: UUID, recent_turns: list[Turn]) -> None:
         state = self.get_or_create(session_id)
         state.history = list(recent_turns)
+
+    def set_live_conversation(
+        self,
+        session_id: UUID,
+        conversation: GeminiLiveConversation,
+    ) -> None:
+        self.get_or_create(session_id).live_conversation = conversation
+
+    def take_live_conversation(
+        self,
+        session_id: UUID,
+    ) -> GeminiLiveConversation | None:
+        state = self.get_or_create(session_id)
+        conversation = state.live_conversation
+        state.live_conversation = None
+        return conversation
 
     def discard_session(self, session_id: UUID) -> None:
         self._sessions.pop(session_id, None)

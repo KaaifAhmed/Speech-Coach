@@ -51,19 +51,25 @@ All REST endpoints and WebSocket connections require `Authorization: Bearer <JWT
 
 ### REST
 - `POST /api/sessions` — Start a new session (`{ avatarId? }` → `201 { session: ConversationSession, greetingText, greetingAudioBase64 }`). `greetingAudioBase64` contains base64-encoded WAV audio. Immediately returns an AI greeting/hook tailored to the learner's `name`, `interests`, and `proficiencyLevel` (no manual topic-selection step).
-- `POST /api/sessions/{id}/end` — End session, generate `ConversationRecap`, discard ephemeral audio/transcripts, notify Profile Module (`updateProgress`), and return `ConversationRecap`.
+- `POST /api/sessions/{id}/end` — End session, close any pending Gemini Live connection, generate `ConversationRecap`, discard ephemeral audio/transcripts, notify Profile Module (`updateProgress`), and return `ConversationRecap`.
 - `GET /api/sessions/{id}/recap` — Fetch `ConversationRecap` for a completed session.
 
 ### WebSocket (`WS /ws/sessions/{sessionId}`)
 - **Auth:** `Authorization: Bearer <JWT>` header (or token query param).
 - **Client → Server:** `audio_chunk` (`{ type, data }`), `turn_end` (`{ type }`), `resync_context` (`{ type, recentTurns }` on reconnect).
-- **Server → Client:** `user_transcript` (`{ type, text }` for real-time bottom box), `ai_response` (`{ type, text, audioBase64 }`, where `audioBase64` contains base64-encoded WAV audio), `coaching_moment` (`{ type, moment }`), `error` (`{ type, code, recoverable: true, message }`).
+- **Server → Client:** `user_transcript` (`{ type, text }` for real-time bottom box), `ai_audio_chunk` (`{ type, pcmBase64 }`, a base64-encoded mono 24 kHz PCM chunk), `ai_audio_reset` (discard buffered streamed audio when a Live connection fails and the turn is retried), `ai_response` (`{ type, text, audioStreamComplete: true }` after all streamed PCM chunks, or `{ type, text, audioBase64 }` for non-streaming providers), `coaching_moment` (`{ type, moment }`), `error` (`{ type, code, recoverable: true, message }`).
 
 ## 4. Dual-Mode AI Abstraction (`VoiceConversationProvider`)
 
 ```text
 interface VoiceConversationProvider {
-  transcribe(audioBytes) -> { text: String, confidence: Float }
+  generateGreetingAudio(learnerContext) -> { text: String, audioBytes: Bytes }
+  respondToAudio(audioBytes, inMemoryHistory, learnerContext) -> {
+    transcription: { text: String, confidence: Float? },
+    response: { replyText: String, candidateCoaching: Coaching? },
+    audioBytes: Bytes
+  }
+  transcribe(audioBytes) -> { text: String, confidence: Float? }
   generateReplyAndCoaching(
     inMemoryHistory: List<Turn>,
     learnerContext: { name, proficiencyLevel, interests, feedbackPreference },
@@ -82,8 +88,10 @@ interface VoiceConversationProvider {
 }
 ```
 - **Implementations:** `CloudVoiceProvider` (online APIs) and `LocalVoiceProvider` (local STT/TTS + local LLM), selected via server config.
-- **Gemini Live cloud flow:** `CloudVoiceProvider` uses the Google GenAI SDK's async Live API WebSocket with `gemini-4-live`. It sends mono 16 kHz PCM and enables input/output audio transcription; the model's 24 kHz PCM response is wrapped as WAV for the client. A Live interaction generates the spoken response and both transcript strings, replacing separate cloud STT and TTS calls. The latest ten text turns are included as conversation context.
-- **Confidence limitation:** Gemini Live returns transcription text but no STT confidence score. Since the coaching uncertainty gate requires a score, coaching moments are suppressed in Live mode rather than assigning an invented confidence value.
+- **Gemini Live cloud flow:** `CloudVoiceProvider` opens one Google GenAI SDK async Live API WebSocket to generate the session greeting, then reuses that connection for the conversation WebSocket. It sends each mono 16 kHz PCM microphone chunk as it arrives and enables input/output audio transcription. Model audio is forwarded to the client as raw mono 24 kHz PCM chunks; the client concatenates them and wraps the complete response in one WAV before playback, avoiding per-chunk player restarts at the cost of waiting for generation to complete. The latest ten text turns seed Live context when a new connection is required. If a socket ends before a turn completes, the backend retries that turn from buffered microphone audio on a fresh Live exchange, resets any buffered audio on the client, and attempts to restore the persistent connection for the next turn. Coaching generation starts after the streamed reply is sent.
+- **Audio diagnostics:** Gemini Live greeting and response WAV files are saved under `backend/audio_dumps/` by default. `SPEECHCOACH_DEBUG_AUDIO_DUMP_DIR` can override the output directory. Audio dumps may contain personal speech; remove them after debugging.
+- The Flutter conversation screen retains the latest complete audio response assembled from received PCM chunks. Use the app-bar download control to export those exact client-side WAV bytes for comparison with the backend dump.
+- **Confidence limitation and coaching exception:** Gemini Live returns transcription text but no STT confidence score. For Live transcripts only, the cloud provider assigns a documented synthetic STT confidence proxy of `0.70` (the existing minimum threshold). This is not a Gemini score, calibrated probability, or evidence that a transcript is accurate. It permits candidate coaching to proceed to the existing coaching-confidence, learner-level, preference, and frequency gates. Coaching candidates are generated separately from the Live spoken reply.
 
 ## 5. Coaching Filter Logic (`BR-01`–`BR-06`)
 
