@@ -41,6 +41,17 @@ async def start_session(
     db: Session, learner_id: UUID
 ) -> tuple[ConversationSession, str, str]:
     """Create a new active ConversationSession, generate an AI greeting, and persist it."""
+    active_sessions = list(
+        db.scalars(
+            select(ConversationSession).where(
+                ConversationSession.learner_id == learner_id,
+                ConversationSession.status == "active",
+            )
+        ).all()
+    )
+    for active_session in active_sessions:
+        await end_session(db, active_session.id, learner_id)
+
     session = ConversationSession(
         learner_id=learner_id,
         status="active",
@@ -72,17 +83,6 @@ async def start_session(
             greeting_text, greeting_audio = await provider.generate_greeting_audio(
                 learner_ctx
             )
-
-        if isinstance(provider, CloudVoiceProvider):
-            try:
-                dump_path = await save_debug_audio_dump(
-                    session.id,
-                    greeting_audio,
-                    "greeting",
-                )
-                logger.info("Saved Gemini Live greeting audio to %s", dump_path)
-            except OSError:
-                logger.exception("Could not save Gemini Live greeting audio dump")
 
         greeting_audio_b64 = base64.b64encode(greeting_audio).decode("ascii")
 

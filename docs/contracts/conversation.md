@@ -50,7 +50,7 @@
 All REST endpoints and WebSocket connections require `Authorization: Bearer <JWT>`, with `learnerId` derived from the verified token.
 
 ### REST
-- `POST /api/sessions` — Start a new session (`{ avatarId? }` → `201 { session: ConversationSession, greetingText, greetingAudioBase64 }`). `greetingAudioBase64` contains base64-encoded WAV audio. Immediately returns an AI greeting/hook tailored to the learner's `name`, `interests`, and `proficiencyLevel` (no manual topic-selection step).
+- `POST /api/sessions` — Start a new session (`{ avatarId? }` → `201 { session: ConversationSession, greetingText, greetingAudioBase64 }`). Any existing active sessions owned by the learner are completed first through the standard completion flow (recap generation, ephemeral-state cleanup, and progress update). `greetingAudioBase64` contains base64-encoded WAV audio. Immediately returns an AI greeting/hook tailored to the learner's `name`, `interests`, and `proficiencyLevel` (no manual topic-selection step).
 - `POST /api/sessions/{id}/end` — End session, close any pending Gemini Live connection, generate `ConversationRecap`, discard ephemeral audio/transcripts, notify Profile Module (`updateProgress`), and return `ConversationRecap`.
 - `GET /api/sessions/{id}/recap` — Fetch `ConversationRecap` for a completed session.
 

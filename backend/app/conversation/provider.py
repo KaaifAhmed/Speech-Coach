@@ -37,6 +37,9 @@ class CandidateCoaching:
     guidance_type: str
     guidance_summary: str
     confidence: float
+    original_text: str = ""
+    suggested_text: str = ""
+    explanation: str = ""
 
 
 @dataclass(frozen=True)
@@ -308,6 +311,9 @@ class MockVoiceProvider(VoiceConversationProvider):
             guidance_type="correction",
             guidance_summary="Use 'went' instead of 'goed' for the past tense of 'go'.",
             confidence=0.95,
+            original_text="I *goed* to the store.",
+            suggested_text="I *went* to the store.",
+            explanation="Use 'went' instead of 'goed' for the past tense of 'go'.",
         )
         return ReplyAndCoachingResult(
             reply_text=f"Nice! What did you pick up at the store? ({user_utterance[:30]})",
@@ -330,6 +336,9 @@ class _CandidateCoachingOutput(BaseModel):
     guidanceType: Literal["correction", "naturalness_suggestion"]
     guidanceSummary: str
     confidence: float
+    originalText: str = ""
+    suggestedText: str = ""
+    explanation: str = ""
 
 
 class _ReplyAndCoachingOutput(BaseModel):
@@ -532,6 +541,9 @@ class CloudVoiceProvider(VoiceConversationProvider):
                 guidance_type=result.candidateCoaching.guidanceType,
                 guidance_summary=result.candidateCoaching.guidanceSummary,
                 confidence=result.candidateCoaching.confidence,
+                original_text=result.candidateCoaching.originalText,
+                suggested_text=result.candidateCoaching.suggestedText,
+                explanation=result.candidateCoaching.explanation or result.candidateCoaching.guidanceSummary,
             )
             if result.candidateCoaching
             else None

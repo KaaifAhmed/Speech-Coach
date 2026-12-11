@@ -4,10 +4,8 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:file_picker/file_picker.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
-import 'package:plugin_platform_interface/plugin_platform_interface.dart';
 import 'package:provider/provider.dart';
 import 'package:speech_coach/core/network/api_client.dart';
 import 'package:speech_coach/core/network/ws_client.dart';
@@ -20,6 +18,7 @@ import 'package:speech_coach/models/progress_dashboard.dart';
 import 'package:speech_coach/ui/widgets/ai_avatar_widget.dart';
 import 'package:speech_coach/ui/widgets/coaching_moment_card.dart';
 import 'package:speech_coach/ui/widgets/connection_banner.dart';
+import 'package:speech_coach/ui/widgets/conversation_drawer.dart';
 import 'package:speech_coach/ui/widgets/transcription_box.dart';
 import 'package:speech_coach/services/auth_storage.dart';
 import 'package:speech_coach/services/audio_service.dart';
@@ -114,30 +113,6 @@ class _TestWsClient extends WsClient {
   void dispose() {
     _events.close();
     _errors.close();
-  }
-}
-
-class _TestFilePickerPlatform extends FilePickerPlatform
-    with MockPlatformInterfaceMixin {
-  Uint8List? savedBytes;
-  String? savedFileName;
-
-  @override
-  Future<Uri?> saveFile({
-    required String fileName,
-    required Uint8List bytes,
-    required String mimeType,
-    String? dialogTitle,
-    String? initialDirectory,
-    List<String>? allowedExtensions,
-    Function(FilePickerStatus)? onFileSaving,
-    WindowsOptions windowsOptions = const WindowsOptions(),
-    LinuxOptions linuxOptions = const LinuxOptions(),
-    WebOptions webOptions = const WebOptions(),
-  }) async {
-    savedBytes = bytes;
-    savedFileName = fileName;
-    return Uri.file('/tmp/$fileName');
   }
 }
 
@@ -274,6 +249,10 @@ void main() {
       ),
     );
     await tester.pump();
+    expect(find.text('No improvement suggestions yet'), findsOneWidget);
+    final microphoneTopBeforeCoaching = tester.getTopLeft(
+      find.byIcon(Icons.mic),
+    );
 
     wsClient.emit({'type': 'user_transcript', 'text': 'I like hiking.'});
     wsClient.emit({
@@ -289,9 +268,6 @@ void main() {
       ),
     });
     await tester.pumpAndSettle();
-    final microphoneTopBeforeCoaching = tester.getTopLeft(
-      find.byIcon(Icons.mic),
-    );
 
     wsClient.emit({
       'type': 'coaching_moment',
@@ -320,6 +296,7 @@ void main() {
 
     expect(state.activeSession!.liveTranscript, hasLength(3));
     expect(microphoneTopAfterCoaching, microphoneTopBeforeCoaching);
+    expect(find.text('No improvement suggestions yet'), findsNothing);
     expect(find.text('I like hiking.'), findsOneWidget);
     expect(find.text('Where do you like to hike?'), findsNothing);
     expect(audioService.playedAudio, [
@@ -460,50 +437,6 @@ void main() {
     },
   );
 
-  test('Saving frontend audio exports the assembled received WAV', () async {
-    final previousPicker = FilePickerPlatform.instance;
-    final picker = _TestFilePickerPlatform();
-    FilePickerPlatform.instance = picker;
-    final authStorage = _TestAuthStorage();
-    final wsClient = _TestWsClient();
-    final state = AppState(
-      apiClient: ApiClient(
-        authStorage: authStorage,
-        httpClient: MockClient((_) async => http.Response('', 500)),
-      ),
-      authStorage: authStorage,
-      wsClient: wsClient,
-      audioService: _TestAudioService(),
-    )..activeSession = const ActiveSessionState(sessionId: 'session-1');
-
-    try {
-      wsClient.emit({
-        'type': 'ai_audio_chunk',
-        'pcmBase64': base64Encode(Uint8List.fromList([1, 2, 3, 4])),
-      });
-      wsClient.emit({
-        'type': 'ai_audio_chunk',
-        'pcmBase64': base64Encode(Uint8List.fromList([5, 6, 7, 8])),
-      });
-      wsClient.emit({
-        'type': 'ai_response',
-        'text': 'A complete response.',
-        'audioStreamComplete': true,
-      });
-      await Future<void>.delayed(Duration.zero);
-
-      final savedUri = await state.saveLatestReceivedAudio();
-
-      expect(savedUri, isNotNull, reason: state.errorMessage);
-      expect(picker.savedFileName, endsWith('.wav'));
-      expect(picker.savedBytes, state.latestReceivedAudio);
-      expect(picker.savedBytes!.sublist(44), [1, 2, 3, 4, 5, 6, 7, 8]);
-    } finally {
-      state.dispose();
-      FilePickerPlatform.instance = previousPicker;
-    }
-  });
-
   testWidgets('Microphone startup failures are shown instead of uncaught', (
     tester,
   ) async {
@@ -564,6 +497,80 @@ void main() {
     expect(state.sessions, hasLength(1));
     expect(state.sessions.single.id, 'session-1');
     expect(state.sessionsErrorMessage, isNull);
+    state.dispose();
+  });
+
+  testWidgets('selecting a previous conversation shows its recap inline', (
+    tester,
+  ) async {
+    final authStorage = _TestAuthStorage();
+    final httpClient = MockClient((request) async {
+      expect(request.url.path, '/api/sessions/session-1/recap');
+      return http.Response(
+        jsonEncode({
+          'id': 'recap-1',
+          'sessionId': 'session-1',
+          'selectedImprovementSummaries': ['Use more descriptive words.'],
+          'positiveObservation': 'You expressed your ideas clearly.',
+          'nextFocus': 'Practice descriptive vocabulary.',
+          'createdAt': '2026-12-10T11:30:00+05:00',
+        }),
+        200,
+      );
+    });
+    final state =
+        AppState(
+            apiClient: ApiClient(
+              authStorage: authStorage,
+              httpClient: httpClient,
+              baseUrl: 'http://127.0.0.1:9000',
+            ),
+            authStorage: authStorage,
+          )
+          ..sessions = [
+            ConversationSessionSummary(
+              id: 'session-1',
+              startedAt: DateTime(2026, 12, 10, 11, 30),
+              status: 'completed',
+            ),
+          ];
+    final scaffoldKey = GlobalKey<ScaffoldState>();
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider.value(
+        value: state,
+        child: MaterialApp(
+          home: Scaffold(
+            key: scaffoldKey,
+            drawer: const ConversationDrawer(),
+            body: Builder(
+              builder: (context) => IconButton(
+                icon: const Icon(Icons.menu),
+                onPressed: () => scaffoldKey.currentState!.openDrawer(),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.byIcon(Icons.menu));
+    await tester.pumpAndSettle();
+    await tester.tap(find.textContaining('Conversation ·'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Session Recap'), findsNothing);
+    expect(find.text('You expressed your ideas clearly.'), findsNWidgets(2));
+    expect(
+      find.text('Next focus: Practice descriptive vocabulary.'),
+      findsOneWidget,
+    );
+    expect(find.text('Open full recap'), findsOneWidget);
+    await tester.ensureVisible(find.text('Open full recap'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Open full recap'));
+    await tester.pumpAndSettle();
+    expect(find.text('Session Recap'), findsOneWidget);
+    expect(find.text('Back to Conversation'), findsOneWidget);
     state.dispose();
   });
 
@@ -647,6 +654,49 @@ void main() {
     expect(learnerTranscriptRect.right, greaterThan(aiTranscriptRect.right));
   });
 
+  testWidgets('TranscriptionBox fits short text and caps long text', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: TranscriptionBox(
+            entries: [TranscriptEntry(role: 'ai', text: 'Short reply.')],
+          ),
+        ),
+      ),
+    );
+    final shortHeight = tester
+        .getSize(find.byKey(const ValueKey('transcription-box')))
+        .height;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: TranscriptionBox(
+            entries: [
+              TranscriptEntry(
+                role: 'ai',
+                text: List.filled(300, 'A longer transcript.').join(' '),
+              ),
+              TranscriptEntry(
+                role: 'learner',
+                text: List.filled(300, 'Another longer transcript.').join(' '),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    final longHeight = tester
+        .getSize(find.byKey(const ValueKey('transcription-box')))
+        .height;
+
+    expect(shortHeight, lessThan(120));
+    expect(longHeight, greaterThan(shortHeight));
+    expect(longHeight, lessThanOrEqualTo(180));
+  });
+
   testWidgets('AiAvatarWidget shows a lightweight processing animation', (
     tester,
   ) async {
@@ -697,9 +747,13 @@ void main() {
       ),
     );
 
-    expect(find.text('Naturalness'), findsOneWidget);
-    expect(find.text('Try: "I agree"'), findsOneWidget);
-    await tester.tap(find.text('Not helpful / Inaccurate'));
+    expect(find.text('A more natural way:'), findsOneWidget);
+    expect(find.textContaining('I agree', findRichText: true), findsOneWidget);
+    expect(
+      find.text('Tip: No "am" needed before "agree".'),
+      findsOneWidget,
+    );
+    await tester.tap(find.byIcon(Icons.outlined_flag));
     expect(flagged, isTrue);
   });
 

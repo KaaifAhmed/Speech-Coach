@@ -5,7 +5,9 @@ import '../../state/app_state.dart';
 import '../widgets/coaching_moment_card.dart';
 
 class RecapScreen extends StatelessWidget {
-  const RecapScreen({super.key});
+  const RecapScreen({super.key, this.isHistorical = false});
+
+  final bool isHistorical;
 
   Future<void> _returnToDashboard(BuildContext context) async {
     final appState = context.read<AppState>();
@@ -111,8 +113,12 @@ class RecapScreen extends StatelessWidget {
           FilledButton(
             onPressed: appState.isLoading
                 ? null
+                : isHistorical
+                ? () => Navigator.of(context).pop()
                 : () => _returnToDashboard(context),
-            child: const Text('Back to Dashboard'),
+            child: Text(
+              isHistorical ? 'Back to Conversation' : 'Back to Dashboard',
+            ),
           ),
         ],
       ),

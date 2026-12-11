@@ -43,16 +43,6 @@ class _ConversationScreenState extends State<ConversationScreen> {
     }
   }
 
-  Future<void> _saveReceivedAudio(
-    BuildContext context,
-    AppState appState,
-  ) async {
-    final uri = await appState.saveLatestReceivedAudio();
-    if (!context.mounted || uri == null) return;
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text('Saved received audio to $uri')));
-  }
-
   Future<void> _toggleMicrophone(
     BuildContext context,
     AppState appState,
@@ -88,14 +78,8 @@ class _ConversationScreenState extends State<ConversationScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('SpeechCoach'),
+        title: Image.asset('assets/logo-light.png', height: 28),
         actions: [
-          if (appState.latestReceivedAudio != null)
-            IconButton(
-              tooltip: 'Save last received audio',
-              onPressed: () => _saveReceivedAudio(context, appState),
-              icon: const Icon(Icons.download),
-            ),
           if (session != null)
             TextButton(
               onPressed: appState.isLoading ? null : () => _endSession(context),
@@ -153,22 +137,35 @@ class _ConversationScreenState extends State<ConversationScreen> {
                   ),
                   const SizedBox(height: 12),
                   TranscriptionBox(entries: session.liveTranscript),
-                  if (session.coachingMoments.isNotEmpty)
-                    Padding(
+                  SizedBox(
+                    height: 220,
+                    child: Padding(
                       padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxHeight: 160),
-                        child: SingleChildScrollView(
-                          child: CoachingMomentCard(
-                            moment: session.coachingMoments.last,
-                            onFlag: () => appState.flagFeedback(
-                              targetType: 'coaching_moment',
-                              targetId: session.coachingMoments.last.id,
+                      child: session.coachingMoments.isNotEmpty
+                          ? SingleChildScrollView(
+                              child: CoachingMomentCard(
+                                moment: session.coachingMoments.last,
+                                onFlag: () => appState.flagFeedback(
+                                  targetType: 'coaching_moment',
+                                  targetId: session.coachingMoments.last.id,
+                                ),
+                              ),
+                            )
+                          : Card(
+                              child: Center(
+                                child: Text(
+                                  'No improvement suggestions yet',
+                                  style: Theme.of(context).textTheme.bodySmall
+                                      ?.copyWith(
+                                        color: Theme.of(context)
+                                            .colorScheme
+                                            .onSurfaceVariant,
+                                      ),
+                                ),
+                              ),
                             ),
-                          ),
-                        ),
-                      ),
                     ),
+                  ),
                   Padding(
                     padding: const EdgeInsets.symmetric(vertical: 12),
                     child: GestureDetector(

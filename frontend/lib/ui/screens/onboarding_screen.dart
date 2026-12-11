@@ -61,7 +61,9 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     final isLoading = context.watch<AppState>().isLoading;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Welcome to SpeechCoach')),
+      appBar: AppBar(
+        title: Image.asset('assets/logo-light.png', height: 28),
+      ),
       body: SafeArea(
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(20),

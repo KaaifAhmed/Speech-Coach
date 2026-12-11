@@ -22,11 +22,9 @@ class CoachingMoment {
         category: json['category']?.toString() ??
           json['guidanceType']?.toString() ??
           'correction',
-      originalText: json['originalText']?.toString() ?? '',
-      suggestedText: json['suggestedText']?.toString() ?? '',
-        explanation: json['explanation']?.toString() ??
-          json['guidanceSummary']?.toString() ??
-          '',
+      originalText: (json['originalText'] ?? json['original_text'])?.toString() ?? '',
+      suggestedText: (json['suggestedText'] ?? json['suggested_text'])?.toString() ?? '',
+      explanation: (json['explanation'] ?? json['guidanceSummary'])?.toString() ?? '',
     );
   }
 

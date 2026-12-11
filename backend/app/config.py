@@ -7,7 +7,7 @@ class Settings(BaseSettings):
     database_url: str = "sqlite:///./speechcoach.db"
     jwt_secret: str = "dev-secret-change-in-production"
     jwt_algorithm: str = "HS256"
-    voice_provider_mode: str = "cloud"  # "mock" | "cloud" | "local"
+    voice_provider_mode: str = "mock"  # "mock" | "cloud" | "local"
     llm_provider: str = "google_genai"
     llm_model: str = "gemini-3.5-flash-lite"
     gemini_api_key: str = ""

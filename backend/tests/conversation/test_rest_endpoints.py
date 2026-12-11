@@ -62,3 +62,51 @@ def test_sessions_lifecycle_and_turns_history():
         get_recap_res = client.get(f"/api/sessions/{session_id}/recap", headers=headers)
         assert get_recap_res.status_code == 200
         assert get_recap_res.json()["id"] == recap["id"]
+
+
+def test_starting_new_session_completes_previous_session_for_same_learner():
+    learner_id = str(uuid4())
+    headers = _auth_headers(learner_id)
+    other_learner_headers = _auth_headers()
+
+    with TestClient(app) as client:
+        first_session_res = client.post("/api/sessions", headers=headers)
+        assert first_session_res.status_code == 201
+        first_session_id = first_session_res.json()["id"]
+
+        other_session_res = client.post(
+            "/api/sessions",
+            headers=other_learner_headers,
+        )
+        assert other_session_res.status_code == 201
+        other_session_id = other_session_res.json()["id"]
+
+        second_session_res = client.post("/api/sessions", headers=headers)
+        assert second_session_res.status_code == 201
+        second_session_id = second_session_res.json()["id"]
+
+        sessions = client.get("/api/sessions", headers=headers).json()
+        first_session = next(
+            session for session in sessions if session["id"] == first_session_id
+        )
+        second_session = next(
+            session for session in sessions if session["id"] == second_session_id
+        )
+        assert first_session["status"] == "completed"
+        assert first_session["endedAt"] is not None
+        assert second_session["status"] == "active"
+
+        recap_res = client.get(
+            f"/api/sessions/{first_session_id}/recap",
+            headers=headers,
+        )
+        assert recap_res.status_code == 200
+
+        other_sessions = client.get(
+            "/api/sessions",
+            headers=other_learner_headers,
+        ).json()
+        other_session = next(
+            session for session in other_sessions if session["id"] == other_session_id
+        )
+        assert other_session["status"] == "active"

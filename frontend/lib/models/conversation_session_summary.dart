@@ -17,4 +17,12 @@ class ConversationSessionSummary {
       status: json['status']?.toString() ?? '',
     );
   }
+
+  ConversationSessionSummary copyWith({String? status}) {
+    return ConversationSessionSummary(
+      id: id,
+      startedAt: startedAt,
+      status: status ?? this.status,
+    );
+  }
 }

@@ -27,7 +27,7 @@ class SpeechCoachApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'SpeechCoach',
+      title: 'TalkingBud',
       theme: AppTheme.lightTheme,
       home: const _LaunchGate(),
     );

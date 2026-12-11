@@ -1,97 +1,66 @@
 import 'package:flutter/material.dart';
-
+import '../../core/theme/app_colors.dart';
 import '../../models/active_session_state.dart';
 
-/// Compact, scrollable real-time transcription box at the bottom of ConversationScreen.
+/// Centered, warm-surface transcription card above the mic button.
 class TranscriptionBox extends StatelessWidget {
-  const TranscriptionBox({super.key, required this.entries});
+  const TranscriptionBox({
+    super.key,
+    required this.entries,
+  });
 
   final List<TranscriptEntry> entries;
 
   @override
   Widget build(BuildContext context) {
-    TranscriptEntry? latestLearnerEntry;
-    TranscriptEntry? latestAiEntry;
-    for (final entry in entries) {
-      if (entry.role == 'learner') {
-        latestLearnerEntry = entry;
-      } else if (entry.role == 'ai') {
-        latestAiEntry = entry;
-      }
-    }
-
-    final currentEntries = [?latestLearnerEntry, ?latestAiEntry];
+    final visibleEntries =
+        entries.length > 2 ? entries.sublist(entries.length - 2) : entries;
 
     return Container(
-      height: 120,
-      margin: const EdgeInsets.symmetric(horizontal: 16),
-      padding: const EdgeInsets.all(12),
+      key: const ValueKey('transcription-box'),
+      constraints: const BoxConstraints(maxHeight: 140),
+      margin: const EdgeInsets.symmetric(horizontal: 28),
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
       decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.surfaceContainerLowest,
-        borderRadius: BorderRadius.circular(14),
+        color: AppColors.surfaceSubtle,
+        borderRadius: BorderRadius.circular(20),
         border: Border.all(
-          color: Theme.of(context).colorScheme.outlineVariant
-              .withValues(alpha: 0.6),
+          color: AppColors.sand.withValues(alpha: 0.9),
         ),
       ),
-      child: currentEntries.isEmpty
-          ? Center(
-              child: Text(
-                'Live transcript will appear here...',
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                  color: Theme.of(context).colorScheme.onSurfaceVariant,
-                ),
-              ),
+      child: visibleEntries.isEmpty
+          ? Text(
+              'Live transcript will appear here...',
+              textAlign: TextAlign.center,
+              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                    color: AppColors.textSecondary,
+                  ),
             )
-          : ListView(
-              padding: EdgeInsets.zero,
-              children: [
-                for (final entry in currentEntries)
-                  _TranscriptBubble(entry: entry),
-              ],
-            ),
-    );
-  }
-}
-
-class _TranscriptBubble extends StatelessWidget {
-  const _TranscriptBubble({required this.entry});
-
-  final TranscriptEntry entry;
-
-  @override
-  Widget build(BuildContext context) {
-    final isLearner = entry.role == 'learner';
-    final colorScheme = Theme.of(context).colorScheme;
-
-    return Semantics(
-      label: isLearner ? 'Your transcript' : 'AI transcript',
-      child: Align(
-        alignment: isLearner ? Alignment.centerRight : Alignment.centerLeft,
-        child: ConstrainedBox(
-          constraints: BoxConstraints(
-            maxWidth: MediaQuery.sizeOf(context).width * 0.78,
-          ),
-          child: Container(
-            margin: const EdgeInsets.symmetric(vertical: 3),
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            decoration: BoxDecoration(
-              color: isLearner
-                  ? colorScheme.primaryContainer
-                  : colorScheme.secondaryContainer,
-              borderRadius: BorderRadius.circular(14),
-            ),
-            child: Text(
-              entry.text,
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                color: isLearner
-                    ? colorScheme.onPrimaryContainer
-                    : colorScheme.onSecondaryContainer,
+          : SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: visibleEntries.map((entry) {
+                  final isUser = entry.role == 'learner';
+                  return Align(
+                    alignment:
+                        isUser ? Alignment.centerRight : Alignment.centerLeft,
+                    child: Padding(
+                      padding: const EdgeInsets.only(bottom: 4),
+                      child: Text(
+                        entry.text,
+                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                              color: isUser
+                                  ? AppColors.primary
+                                  : AppColors.textPrimary,
+                              fontWeight:
+                                  isUser ? FontWeight.w500 : FontWeight.w400,
+                            ),
+                      ),
+                    ),
+                  );
+                }).toList(),
               ),
             ),
-          ),
-        ),
-      ),
     );
   }
 }

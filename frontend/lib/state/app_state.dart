@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 
 import '../core/network/api_client.dart';
@@ -50,7 +49,6 @@ class AppState extends ChangeNotifier {
   bool isStartingUserTurn = false;
   bool isSendingAttachedAudio = false;
   String? errorMessage;
-  Uint8List? latestReceivedAudio;
 
   String get selectedAvatarId => learner?.selectedAvatarId ?? 'avatar_1';
 
@@ -78,7 +76,6 @@ class AppState extends ChangeNotifier {
     sessionsErrorMessage = null;
     activeSession = null;
     latestRecap = null;
-    latestReceivedAudio = null;
     _streamedAiAudio.clear();
     errorMessage = null;
     isStartingUserTurn = false;
@@ -164,10 +161,23 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<ConversationRecap> fetchSessionRecap(String sessionId) async {
+    _setLoading(true);
+    try {
+      final res = await _api.get(
+        '/api/sessions/$sessionId/recap',
+      ) as Map<String, dynamic>;
+      final recap = ConversationRecap.fromJson(res);
+      latestRecap = recap;
+      return recap;
+    } finally {
+      _setLoading(false);
+    }
+  }
+
   Future<void> startSession() async {
     _setLoading(true);
     try {
-      latestReceivedAudio = null;
       _streamedAiAudio.clear();
       final res = await _api.post('/api/sessions') as Map<String, dynamic>;
       final sessionJson = res['session'] as Map<String, dynamic>? ?? res;
@@ -180,7 +190,13 @@ class AppState extends ChangeNotifier {
       final sessionSummary = ConversationSessionSummary.fromJson(sessionJson);
       sessions = [
         sessionSummary,
-        ...sessions.where((session) => session.id != sessionSummary.id),
+        ...sessions
+            .where((session) => session.id != sessionSummary.id)
+            .map(
+              (session) => session.status == 'active'
+                  ? session.copyWith(status: 'completed')
+                  : session,
+            ),
       ];
       sessionsErrorMessage = null;
       final greetingText = res['greetingText']?.toString() ?? '';
@@ -468,15 +484,12 @@ class AppState extends ChangeNotifier {
         final audioBytes = audioB64.isNotEmpty
             ? base64Decode(audioB64)
             : Uint8List(0);
-        final receivedAudio = audioBytes.isNotEmpty
+        final playbackAudio = audioBytes.isNotEmpty
             ? audioBytes
             : streamedPcm.isNotEmpty
             ? _audio.wavFromPcm16Mono(streamedPcm)
             : null;
         final hasAiAudio = audioBytes.isNotEmpty || streamedPcm.isNotEmpty;
-        if (receivedAudio != null) {
-          latestReceivedAudio = receivedAudio;
-        }
         activeSession = session.copyWith(
           lastAiReply: replyText,
           turnHistory: updatedHistory,
@@ -497,7 +510,7 @@ class AppState extends ChangeNotifier {
         if (audioBytes.isNotEmpty) {
           unawaited(_playAiAudio(audioBytes, session.sessionId));
         } else if (streamedPcm.isNotEmpty) {
-          unawaited(_playAiAudio(receivedAudio!, session.sessionId));
+          unawaited(_playAiAudio(playbackAudio!, session.sessionId));
         } else if (audioStreamComplete) {
           unawaited(_finishAiAudioStream(session.sessionId));
         }
@@ -513,10 +526,7 @@ class AppState extends ChangeNotifier {
         notifyListeners();
         break;
       case 'ai_audio_reset':
-        final partialPcm = _streamedAiAudio.takeBytes();
-        if (partialPcm.isNotEmpty) {
-          latestReceivedAudio = _audio.wavFromPcm16Mono(partialPcm);
-        }
+        _streamedAiAudio.clear();
         unawaited(_audio.stopPlayback());
         activeSession = session.copyWith(
           isAiSpeaking: true,
@@ -586,30 +596,6 @@ class AppState extends ChangeNotifier {
   Future<void> _finishAiAudioStream(String sessionId) async {
     await _audio.waitForPlayback();
     _finishAiSpeakingState(sessionId);
-  }
-
-  Future<Uri?> saveLatestReceivedAudio() async {
-    final audio = latestReceivedAudio;
-    if (audio == null || audio.isEmpty) {
-      errorMessage = 'No received AI audio is available to save.';
-      notifyListeners();
-      return null;
-    }
-
-    try {
-      return await FilePicker.saveFile(
-        fileName:
-            'speechcoach_received_${DateTime.now().toIso8601String().replaceAll(':', '-')}.wav',
-        bytes: audio,
-        mimeType: 'audio/wav',
-        dialogTitle: 'Save received SpeechCoach audio',
-        allowedExtensions: ['wav'],
-      );
-    } catch (e) {
-      errorMessage = 'Could not save received AI audio: $e';
-      notifyListeners();
-      return null;
-    }
   }
 
   void _finishAiSpeakingState(String sessionId) {
