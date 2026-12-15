@@ -7,6 +7,7 @@ class CoachingMoment {
     required this.suggestedText,
     required this.explanation,
     this.isFlagged = false,
+    this.isAcknowledged = false,
   });
 
   final String id;
@@ -15,6 +16,7 @@ class CoachingMoment {
   final String suggestedText;
   final String explanation;
   final bool isFlagged;
+  final bool isAcknowledged;
 
   factory CoachingMoment.fromJson(Map<String, dynamic> json) {
     return CoachingMoment(
@@ -28,7 +30,7 @@ class CoachingMoment {
     );
   }
 
-  CoachingMoment copyWith({bool? isFlagged}) {
+  CoachingMoment copyWith({bool? isFlagged, bool? isAcknowledged}) {
     return CoachingMoment(
       id: id,
       category: category,
@@ -36,6 +38,7 @@ class CoachingMoment {
       suggestedText: suggestedText,
       explanation: explanation,
       isFlagged: isFlagged ?? this.isFlagged,
+      isAcknowledged: isAcknowledged ?? this.isAcknowledged,
     );
   }
 }

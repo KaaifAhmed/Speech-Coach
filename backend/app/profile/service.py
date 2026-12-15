@@ -23,6 +23,7 @@ class LearnerContext:
     proficiency_level: str
     interests: list[str]
     feedback_preference: str
+    selected_avatar_id: str = "avatar_1"
 
 
 def create_learner(db: Session, req: CreateLearnerRequest) -> tuple[Learner, str]:

@@ -32,6 +32,32 @@ class TranscriptionResult:
 
 
 @dataclass(frozen=True)
+class CompanionPersona:
+    name: str
+    tone_instruction: str
+
+
+COMPANION_PERSONAS: dict[str, CompanionPersona] = {
+    "avatar_1": CompanionPersona(
+        name="Alex",
+        tone_instruction="You are Alex, a friendly, curious, and approachable English speaking partner.",
+    ),
+    "avatar_2": CompanionPersona(
+        name="Emma",
+        tone_instruction="You are Emma, a warm, supportive, and encouraging English speaking partner.",
+    ),
+    "avatar_3": CompanionPersona(
+        name="Jordan",
+        tone_instruction="You are Jordan, a thoughtful, composed, and articulate English speaking partner.",
+    ),
+}
+
+
+def get_companion_persona(avatar_id: str) -> CompanionPersona:
+    return COMPANION_PERSONAS.get(avatar_id, COMPANION_PERSONAS["avatar_1"])
+
+
+@dataclass(frozen=True)
 class CandidateCoaching:
     feedback_area: str
     guidance_type: str

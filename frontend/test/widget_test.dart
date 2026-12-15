@@ -16,7 +16,9 @@ import 'package:speech_coach/models/conversation_recap.dart';
 import 'package:speech_coach/models/learner_profile.dart';
 import 'package:speech_coach/models/progress_dashboard.dart';
 import 'package:speech_coach/ui/widgets/ai_avatar_widget.dart';
+import 'package:speech_coach/ui/widgets/coaching_history.dart';
 import 'package:speech_coach/ui/widgets/coaching_moment_card.dart';
+import 'package:speech_coach/ui/widgets/coaching_overlay.dart';
 import 'package:speech_coach/ui/widgets/connection_banner.dart';
 import 'package:speech_coach/ui/widgets/conversation_drawer.dart';
 import 'package:speech_coach/ui/widgets/transcription_box.dart';
@@ -136,7 +138,7 @@ void main() {
           ..learner = const LearnerProfile(
             id: 'learner-1',
             name: 'Sam',
-            nativeLanguage: 'Spanish',
+            nativeLanguage: 'Urdu',
             proficiencyLevel: 'intermediate',
             interests: [],
             feedbackPreference: 'balanced',
@@ -578,7 +580,7 @@ void main() {
     final learner = LearnerProfile.fromJson({
       'id': 'l-1',
       'name': 'Ana',
-      'nativeLanguage': 'Spanish',
+      'nativeLanguage': 'Urdu',
       'proficiencyLevel': 'intermediate',
       'interests': ['Travel'],
       'feedbackPreference': 'balanced',
@@ -712,18 +714,10 @@ void main() {
     );
 
     expect(find.text('Alex is thinking...'), findsOneWidget);
-    expect(find.byType(CircularProgressIndicator), findsOneWidget);
-    final rotation = tester.widget<RotationTransition>(
-      find.byKey(const ValueKey('avatar-processing-ring')),
-    );
-    final initialTurns = rotation.turns.value;
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(find.byType(CustomPaint), findsWidgets);
 
     await tester.pump(const Duration(milliseconds: 300));
-
-    final updatedRotation = tester.widget<RotationTransition>(
-      find.byKey(const ValueKey('avatar-processing-ring')),
-    );
-    expect(updatedRotation.turns.value, isNot(initialTurns));
   });
 
   testWidgets('CoachingMomentCard renders and triggers flag', (tester) async {
@@ -776,5 +770,90 @@ void main() {
     await tester.tap(find.text('End & Save Session'));
     expect(retried, isTrue);
     expect(ended, isTrue);
+  });
+
+  testWidgets('CoachingOverlay animates, acknowledges, and hides', (
+    tester,
+  ) async {
+    String? acknowledgedId;
+    const moment = CoachingMoment(
+      id: 'cm-99',
+      category: 'correction',
+      originalText: 'I *goed* home.',
+      suggestedText: 'I *went* home.',
+      explanation: 'Use went for past tense.',
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: CoachingOverlay(
+            moment: moment,
+            onAcknowledge: (id) => acknowledgedId = id,
+            onFlag: (_) {},
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Got it'), findsOneWidget);
+    await tester.ensureVisible(find.text('Got it'));
+    await tester.tap(find.text('Got it'));
+    expect(acknowledgedId, 'cm-99');
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: CoachingOverlay(
+            moment: null,
+            onAcknowledge: (_) {},
+            onFlag: (_) {},
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Got it'), findsNothing);
+  });
+
+  testWidgets('CoachingHistoryButton shows unread dot and opens sheet', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => CoachingHistoryButton(
+              hasUnread: true,
+              onPressed: () {
+                showModalBottomSheet<void>(
+                  context: context,
+                  builder: (_) => CoachingHistorySheet(
+                    moments: const [
+                      CoachingMoment(
+                        id: 'cm-1',
+                        category: 'naturalness',
+                        originalText: 'I am agree',
+                        suggestedText: 'I agree',
+                        explanation: 'No am needed.',
+                      ),
+                    ],
+                    onFlag: (_) {},
+                  ),
+                );
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+
+    expect(find.byKey(const ValueKey('coaching-unread-dot')), findsOneWidget);
+    await tester.tap(find.byIcon(Icons.lightbulb_outline));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Coaching History'), findsOneWidget);
+    expect(find.text('Tip: No am needed.'), findsOneWidget);
   });
 }

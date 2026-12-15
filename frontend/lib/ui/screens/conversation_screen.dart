@@ -4,7 +4,8 @@ import 'package:provider/provider.dart';
 import '../../models/active_session_state.dart';
 import '../../state/app_state.dart';
 import '../widgets/ai_avatar_widget.dart';
-import '../widgets/coaching_moment_card.dart';
+import '../widgets/coaching_history.dart';
+import '../widgets/coaching_overlay.dart';
 import '../widgets/connection_banner.dart';
 import '../widgets/conversation_drawer.dart';
 import '../widgets/transcription_box.dart';
@@ -136,39 +137,43 @@ class _ConversationScreenState extends State<ConversationScreen> {
                     ),
                   ),
                   const SizedBox(height: 12),
-                  TranscriptionBox(entries: session.liveTranscript),
-                  SizedBox(
-                    height: 220,
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-                      child: session.coachingMoments.isNotEmpty
-                          ? SingleChildScrollView(
-                              child: CoachingMomentCard(
-                                moment: session.coachingMoments.last,
-                                onFlag: () => appState.flagFeedback(
-                                  targetType: 'coaching_moment',
-                                  targetId: session.coachingMoments.last.id,
-                                ),
-                              ),
-                            )
-                          : Card(
-                              child: Center(
-                                child: Text(
-                                  'No improvement suggestions yet',
-                                  style: Theme.of(context).textTheme.bodySmall
-                                      ?.copyWith(
-                                        color: Theme.of(context)
-                                            .colorScheme
-                                            .onSurfaceVariant,
-                                      ),
-                                ),
-                              ),
-                            ),
+                  TranscriptionBox(
+                    entries: session.liveTranscript,
+                    onReplay: appState.canReplayLastAiAudio
+                        ? appState.replayLastAiAudio
+                        : null,
+                  ),
+                  CoachingOverlay(
+                    moment: appState.activeUnacknowledgedCoaching,
+                    onAcknowledge: appState.acknowledgeCoachingMoment,
+                    onFlag: (id) => appState.flagFeedback(
+                      targetType: 'coaching_moment',
+                      targetId: id,
                     ),
                   ),
                   Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 12),
-                    child: GestureDetector(
+                    padding: const EdgeInsets.symmetric(vertical: 20),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        CoachingHistoryButton(
+                          hasUnread: appState.hasUnreadCoaching,
+                          onPressed: () {
+                            showModalBottomSheet<void>(
+                              context: context,
+                              isScrollControlled: true,
+                              builder: (_) => CoachingHistorySheet(
+                                moments: session.coachingMoments,
+                                onFlag: (id) => appState.flagFeedback(
+                                  targetType: 'coaching_moment',
+                                  targetId: id,
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                        const SizedBox(width: 24),
+                        GestureDetector(
                       onTap: microphoneDisabled
                           ? null
                           : () => _toggleMicrophone(
@@ -177,7 +182,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
                               session.isUserSpeaking,
                             ),
                       child: CircleAvatar(
-                        radius: 34,
+                        radius: 40,
                         backgroundColor: session.isUserSpeaking
                             ? Theme.of(context).colorScheme.error
                             : microphoneDisabled
@@ -191,11 +196,15 @@ class _ConversationScreenState extends State<ConversationScreen> {
                               ? Icons.stop
                               : Icons.mic,
                           color: Colors.white,
-                          size: 30,
+                          size: 34,
                         ),
                       ),
                     ),
-                  ),
+                    const SizedBox(width: 24),
+                    const SizedBox(width: 58),
+                  ],
+                ),
+              ),
                 ],
               ),
       ),

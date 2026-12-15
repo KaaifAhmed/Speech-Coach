@@ -49,8 +49,59 @@ class AppState extends ChangeNotifier {
   bool isStartingUserTurn = false;
   bool isSendingAttachedAudio = false;
   String? errorMessage;
+  Uint8List? _lastAiAudioBytes;
+
+  bool get canReplayLastAiAudio =>
+      _lastAiAudioBytes != null &&
+      _lastAiAudioBytes!.isNotEmpty &&
+      !(activeSession?.isUserSpeaking ?? false);
+
+  Future<void> replayLastAiAudio() async {
+    final bytes = _lastAiAudioBytes;
+    final session = activeSession;
+    if (bytes == null || bytes.isEmpty || session == null) return;
+    activeSession = session.copyWith(
+      isAiSpeaking: true,
+      avatarState: AvatarState.speaking,
+    );
+    notifyListeners();
+    try {
+      await _audio.playBytes(bytes);
+    } finally {
+      if (activeSession != null) {
+        activeSession = activeSession!.copyWith(
+          isAiSpeaking: false,
+          avatarState: AvatarState.idle,
+        );
+        notifyListeners();
+      }
+    }
+  }
 
   String get selectedAvatarId => learner?.selectedAvatarId ?? 'avatar_1';
+
+  CoachingMoment? get activeUnacknowledgedCoaching {
+    final moments = activeSession?.coachingMoments;
+    if (moments == null) return null;
+    for (var i = moments.length - 1; i >= 0; i--) {
+      if (!moments[i].isAcknowledged) return moments[i];
+    }
+    return null;
+  }
+
+  bool get hasUnreadCoaching =>
+      activeSession?.coachingMoments.any((m) => !m.isAcknowledged) ?? false;
+
+  void acknowledgeCoachingMoment(String id) {
+    final session = activeSession;
+    if (session == null) return;
+    activeSession = session.copyWith(
+      coachingMoments: session.coachingMoments
+          .map((m) => m.id == id ? m.copyWith(isAcknowledged: true) : m)
+          .toList(),
+    );
+    notifyListeners();
+  }
 
   Future<bool> tryRestoreSession() async {
     final token = await _authStorage.getToken();
@@ -573,6 +624,7 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> _playAiAudio(Uint8List bytes, String sessionId) async {
+    _lastAiAudioBytes = bytes;
     try {
       await _audio.playBytes(
         bytes,

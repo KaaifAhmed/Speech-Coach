@@ -13,7 +13,7 @@ class OnboardingScreen extends StatefulWidget {
 class _OnboardingScreenState extends State<OnboardingScreen> {
   final _formKey = GlobalKey<FormState>();
   final _nameCtrl = TextEditingController();
-  final _nativeLangCtrl = TextEditingController(text: 'Spanish');
+  final _nativeLangCtrl = TextEditingController(text: 'Urdu');
   final _interestsCtrl = TextEditingController(text: 'Travel, Technology');
 
   String _proficiencyLevel = 'intermediate';
