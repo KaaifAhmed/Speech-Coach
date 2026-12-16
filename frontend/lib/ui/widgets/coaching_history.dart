@@ -25,12 +25,12 @@ class CoachingHistoryButton extends StatelessWidget {
           style: IconButton.styleFrom(
             backgroundColor: AppColors.surface,
             side: const BorderSide(color: AppColors.sand),
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.all(18),
           ),
           icon: const Icon(
             Icons.lightbulb_outline,
             color: AppColors.primary,
-            size: 26,
+            size: 28,
           ),
         ),
         if (hasUnread)

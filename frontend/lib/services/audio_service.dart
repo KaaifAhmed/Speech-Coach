@@ -1,5 +1,6 @@
 import 'dart:async';
-import 'dart:typed_data';
+import 'dart:math' as math;
+import 'package:flutter/foundation.dart';
 
 import 'package:audio_session/audio_session.dart';
 import 'package:just_audio/just_audio.dart';
@@ -18,6 +19,7 @@ class AudioService {
   StreamSubscription<Uint8List>? _micSub;
   Future<void> _playbackQueue = Future<void>.value();
   int _playbackGeneration = 0;
+  final ValueNotifier<double> audioLevel = ValueNotifier<double>(0.0);
 
   AudioRecorder get _audioRecorder => _recorder ??= AudioRecorder();
   AudioPlayer get _audioPlayer => _player ??= AudioPlayer();
@@ -68,9 +70,15 @@ class AudioService {
           }
         });
       }
+      Timer? levelTimer;
+      levelTimer = Timer.periodic(const Duration(milliseconds: 50), (_) {
+        audioLevel.value = _sampleRmsAt(bytes, player.position);
+      });
       try {
         await player.play();
       } finally {
+        levelTimer.cancel();
+        audioLevel.value = 0.0;
         await playbackStateSubscription?.cancel();
       }
     });
@@ -79,6 +87,27 @@ class AudioService {
   }
 
   Future<void> waitForPlayback() => _playbackQueue;
+
+  double _sampleRmsAt(Uint8List bytes, Duration position) {
+    const headerSize = 44;
+    if (bytes.length <= headerSize + 2) return 0.0;
+    const bytesPerSecond = 24000 * 2; // 24kHz PCM16 mono
+    final offset = headerSize +
+        ((position.inMilliseconds * bytesPerSecond) ~/ 1000) & ~1;
+    if (offset >= bytes.length - 2) return 0.0;
+    final end = math.min(bytes.length - 1, offset + 960);
+    var sumSq = 0.0;
+    var count = 0;
+    final data = ByteData.sublistView(bytes);
+    for (var i = offset; i < end; i += 2) {
+      final sample = data.getInt16(i, Endian.little) / 32768.0;
+      sumSq += sample * sample;
+      count++;
+    }
+    if (count == 0) return 0.0;
+    final rms = math.sqrt(sumSq / count);
+    return (rms * 3.5).clamp(0.0, 1.0);
+  }
 
   Future<void> _preparePlaybackSession() async {
     final session = _audioSession ??= await AudioSession.instance;

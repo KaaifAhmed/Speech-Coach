@@ -35,20 +35,24 @@ class TranscriptionResult:
 class CompanionPersona:
     name: str
     tone_instruction: str
+    google_persona_name: str
 
 
 COMPANION_PERSONAS: dict[str, CompanionPersona] = {
     "avatar_1": CompanionPersona(
         name="Alex",
         tone_instruction="You are Alex, a friendly, curious, and approachable English speaking partner.",
+        google_persona_name="Umbriel"
     ),
     "avatar_2": CompanionPersona(
         name="Emma",
         tone_instruction="You are Emma, a warm, supportive, and encouraging English speaking partner.",
+        google_persona_name="Sulafat"
     ),
     "avatar_3": CompanionPersona(
         name="Jordan",
         tone_instruction="You are Jordan, a thoughtful, composed, and articulate English speaking partner.",
+        google_persona_name="Iapetus"
     ),
 }
 
@@ -271,7 +275,7 @@ class VoiceConversationProvider(ABC):
         """Generate a meaning-first conversational reply and optional candidate coaching."""
 
     @abstractmethod
-    async def synthesize_speech(self, text: str) -> bytes:
+    async def synthesize_speech(self, text: str, avatar_id: str = "avatar_1") -> bytes:
         """Synthesize AI reply text into audio bytes."""
 
     async def generate_greeting_audio(
@@ -279,7 +283,17 @@ class VoiceConversationProvider(ABC):
         learner_context: LearnerContext,
     ) -> tuple[str, bytes]:
         greeting = await self.generate_greeting(learner_context)
-        return greeting, await self.synthesize_speech(greeting)
+        return greeting, await self.synthesize_speech(
+            greeting, avatar_id=learner_context.selected_avatar_id
+        )
+
+    @abstractmethod
+    async def nudge_user(
+        self,
+        in_memory_history: list[Turn],
+        learner_context: LearnerContext,
+    ) -> tuple[str, bytes]:
+        """Generate a gentle spoken prompt for a learner who has not started speaking."""
 
     async def respond_to_audio(
         self,
@@ -300,7 +314,9 @@ class VoiceConversationProvider(ABC):
             user_utterance=transcription.text,
             stt_confidence=transcription.confidence or 0.0,
         )
-        audio = await self.synthesize_speech(response.reply_text)
+        audio = await self.synthesize_speech(
+            response.reply_text, avatar_id=learner_context.selected_avatar_id
+        )
         return VoiceTurnResult(transcription, response, audio)
 
 
@@ -315,6 +331,15 @@ class MockVoiceProvider(VoiceConversationProvider):
             f"Hi {learner_context.name}! "
             "What would you like to talk about today?"
         )
+
+    async def nudge_user(
+        self,
+        in_memory_history: list[Turn],
+        learner_context: LearnerContext,
+    ) -> tuple[str, bytes]:
+        _ = (in_memory_history, learner_context)
+        text = "Whenever you're ready, I'd love to hear what you think."
+        return text, await self.synthesize_speech(text)
 
     async def transcribe(self, audio_bytes: bytes) -> TranscriptionResult:
         if not audio_bytes:
@@ -346,8 +371,8 @@ class MockVoiceProvider(VoiceConversationProvider):
             candidate_coaching=coaching,
         )
 
-    async def synthesize_speech(self, text: str) -> bytes:
-        _ = text
+    async def synthesize_speech(self, text: str, avatar_id: str = "avatar_1") -> bytes:
+        _ = (text, avatar_id)
         audio = io.BytesIO()
         with wave.open(audio, "wb") as wav:
             wav.setnchannels(1)
@@ -372,6 +397,10 @@ class _ReplyAndCoachingOutput(BaseModel):
     candidateCoaching: _CandidateCoachingOutput | None = None
 
 
+class _NudgeOutput(BaseModel):
+    message: str
+
+
 class CloudVoiceProvider(VoiceConversationProvider):
     """Gemini Live audio provider with a separate structured coaching model."""
 
@@ -390,14 +419,23 @@ class CloudVoiceProvider(VoiceConversationProvider):
         learner_context: LearnerContext,
         history: list[Turn],
     ) -> GeminiLiveConversation:
+        ai_avatar: CompanionPersona = get_companion_persona(learner_context.selected_avatar_id)
         client = genai.Client(
             api_key=settings.gemini_api_key or None,
             http_options={"api_version": "v1beta"},
         )
         config = types.LiveConnectConfig(
             response_modalities=[types.Modality.AUDIO],
+            # speech_config=types.SpeechConfig(
+            #     voice_config=types.VoiceConfig(
+            #         prebuilt_voice_config=types.PrebuiltVoiceConfig(
+            #             voice_name=ai_avatar.google_persona_name
+            #         )
+            #     ),
+            #     language_code="en-US",  # Optional: e.g., "en-US", "en-GB", "en-AU", "en-IN"
+            # ),
             system_instruction=(
-                "You are SpeechCoach, a friendly English conversation partner. "
+                "You are TalkingBud, a friendly English conversation partner. "
                 f"The learner is {learner_context.name}, level "
                 f"{learner_context.proficiency_level}, with interests "
                 f"{', '.join(learner_context.interests)}. Feedback preference: "
@@ -408,6 +446,8 @@ class CloudVoiceProvider(VoiceConversationProvider):
             input_audio_transcription=types.AudioTranscriptionConfig(),
             output_audio_transcription=types.AudioTranscriptionConfig(),
         )
+        print(learner_context.selected_avatar_id)
+        print(ai_avatar)
         context_manager = client.aio.live.connect(
             model=settings.gemini_live_model,
             config=config,
@@ -464,6 +504,45 @@ class CloudVoiceProvider(VoiceConversationProvider):
         if not result.output_text or not result.audio_data:
             raise RuntimeError("Gemini Live did not return greeting text and audio.")
         return result.output_text.strip(), pcm_to_wav(result.audio_data)
+
+    async def nudge_user(
+        self,
+        in_memory_history: list[Turn],
+        learner_context: LearnerContext,
+    ) -> tuple[str, bytes]:
+        previous_ai_message = next(
+            (turn.text for turn in reversed(in_memory_history) if turn.role == "ai"),
+            "",
+        )
+        messages = [
+            SystemMessage(
+                content=(
+                    "You are a warm, gentle English conversation partner. The learner "
+                    "has not responded yet. Briefly and casually repeat your last "
+                    "question or invite them to share a thought, without mentioning "
+                    "their silence or pressuring them. Use one short sentence and "
+                    "make it easy for them to reply."
+                )
+            ),
+            HumanMessage(
+                content=(
+                    f"Learner: {learner_context.name}, level: "
+                    f"{learner_context.proficiency_level}. "
+                    f"Your last message: {previous_ai_message or '(no previous message)'}"
+                )
+            ),
+        ]
+        result: _NudgeOutput = await self._llm.with_structured_output(
+            _NudgeOutput
+        ).ainvoke(messages)
+        nudge_text = result.message.strip()
+        if not nudge_text:
+            raise RuntimeError("The language model returned an empty conversation nudge.")
+        audio = await self.synthesize_speech(
+            nudge_text,
+            avatar_id=learner_context.selected_avatar_id,
+        )
+        return nudge_text, audio
 
     async def transcribe(self, audio_bytes: bytes) -> TranscriptionResult:
         if not audio_bytes:
@@ -579,12 +658,13 @@ class CloudVoiceProvider(VoiceConversationProvider):
             candidate_coaching=coaching,
         )
 
-    async def synthesize_speech(self, text: str) -> bytes:
+    async def synthesize_speech(self, text: str, avatar_id: str = "avatar_1") -> bytes:
         result = await self._run_live_exchange(
             system_instruction=(
                 "Speak the user's provided text verbatim, without adding or removing words."
             ),
             text=text,
+            avatar_id=avatar_id,
         )
         if not result.audio_data:
             raise RuntimeError("Gemini Live did not return synthesized audio.")
@@ -596,7 +676,9 @@ class CloudVoiceProvider(VoiceConversationProvider):
         system_instruction: str,
         text: str | None = None,
         audio_bytes: bytes | None = None,
+        avatar_id: str = "avatar_1",
     ) -> _LiveResponse:
+        ai_avatar: CompanionPersona = get_companion_persona(avatar_id)
         client = genai.Client(
             api_key=settings.gemini_api_key or None,
             http_options={"api_version": "v1beta"},
@@ -607,10 +689,19 @@ class CloudVoiceProvider(VoiceConversationProvider):
         try:
             config = types.LiveConnectConfig(
                 response_modalities=[types.Modality.AUDIO],
+                # speech_config=types.SpeechConfig(
+                #     voice_config=types.VoiceConfig(
+                #         prebuilt_voice_config=types.PrebuiltVoiceConfig(
+                #             voice_name=ai_avatar.google_persona_name
+                #         )
+                #     ),
+                #     language_code="en-US",
+                # ),
                 system_instruction=system_instruction,
                 input_audio_transcription=types.AudioTranscriptionConfig(),
                 output_audio_transcription=types.AudioTranscriptionConfig(),
             )
+            print(ai_avatar)
             async with client.aio.live.connect(
                 model=settings.gemini_live_model,
                 config=config,
@@ -666,6 +757,13 @@ class LocalVoiceProvider(VoiceConversationProvider):
     ) -> str:
         raise NotImplementedError("LocalVoiceProvider.generate_greeting is not configured yet.")
 
+    async def nudge_user(
+        self,
+        in_memory_history: list[Turn],
+        learner_context: LearnerContext,
+    ) -> tuple[str, bytes]:
+        raise NotImplementedError("LocalVoiceProvider.nudge_user is not configured yet.")
+
     async def transcribe(self, audio_bytes: bytes) -> TranscriptionResult:
         raise NotImplementedError("LocalVoiceProvider.transcribe is not configured yet.")
 
@@ -678,7 +776,7 @@ class LocalVoiceProvider(VoiceConversationProvider):
     ) -> ReplyAndCoachingResult:
         raise NotImplementedError("LocalVoiceProvider.generate_reply_and_coaching is not configured yet.")
 
-    async def synthesize_speech(self, text: str) -> bytes:
+    async def synthesize_speech(self, text: str, avatar_id: str = "avatar_1") -> bytes:
         raise NotImplementedError("LocalVoiceProvider.synthesize_speech is not configured yet.")
 
 

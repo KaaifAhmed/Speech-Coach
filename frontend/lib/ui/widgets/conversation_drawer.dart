@@ -1,49 +1,32 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/theme/app_colors.dart';
 import '../../state/app_state.dart';
 import '../screens/profile_settings_screen.dart';
 import '../screens/recap_screen.dart';
 
-/// Top-left hamburger sidebar showing analytics, previous conversations, and profile link.
-class ConversationDrawer extends StatefulWidget {
+/// Top-left hamburger sidebar showing analytics, recent conversations, and profile link.
+class ConversationDrawer extends StatelessWidget {
   const ConversationDrawer({super.key});
 
-  @override
-  State<ConversationDrawer> createState() => _ConversationDrawerState();
-}
-
-class _ConversationDrawerState extends State<ConversationDrawer> {
-  String? _expandedSessionId;
-  String? _loadingSessionId;
-  String? _recapError;
-
-  Future<void> _toggleSession(AppState appState, String sessionId) async {
-    if (_expandedSessionId == sessionId) {
-      setState(() => _expandedSessionId = null);
-      return;
-    }
-
-    setState(() {
-      _expandedSessionId = sessionId;
-      _recapError = null;
-    });
-    await _loadRecap(appState, sessionId);
+  String _formatDateLabel(BuildContext context, DateTime dt) {
+    final local = dt.toLocal();
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final date = DateTime(local.year, local.month, local.day);
+    final diff = today.difference(date).inDays;
+    if (diff == 0) return 'Today';
+    if (diff == 1) return 'Yesterday';
+    return MaterialLocalizations.of(context).formatMediumDate(local);
   }
 
-  Future<void> _loadRecap(AppState appState, String sessionId) async {
-    setState(() {
-      _recapError = null;
-      _loadingSessionId = sessionId;
-    });
-    try {
-      await appState.fetchSessionRecap(sessionId);
-    } catch (e) {
-      if (!mounted) return;
-      setState(() => _recapError = 'Could not load recap: $e');
-    } finally {
-      if (mounted) setState(() => _loadingSessionId = null);
-    }
+  String _formatLevel(String? level) {
+    if (level == null || level.isEmpty) return 'Intermediate';
+    return level
+        .split('_')
+        .map((w) => w.isEmpty ? '' : '${w[0].toUpperCase()}${w.substring(1)}')
+        .join(' ');
   }
 
   @override
@@ -52,64 +35,96 @@ class _ConversationDrawerState extends State<ConversationDrawer> {
     final learner = appState.learner;
     final dashboard = appState.dashboard;
     final completedSessions = appState.sessions
-        .where((session) => session.status == 'completed')
+        .where((s) => s.status == 'completed')
         .toList();
 
     return Drawer(
       child: SafeArea(
         child: ListView(
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
           children: [
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              leading: const CircleAvatar(child: Icon(Icons.person)),
-              title: Text(learner?.name ?? 'Learner'),
-              subtitle: Text(learner?.proficiencyLevel ?? 'intermediate'),
-              trailing: IconButton(
-                icon: const Icon(Icons.settings_outlined),
-                onPressed: () {
-                  Navigator.of(context).pop();
-                  Navigator.of(context).push(
-                    MaterialPageRoute(
-                      builder: (_) => const ProfileSettingsScreen(),
-                    ),
-                  );
-                },
-              ),
-            ),
-            const Divider(),
-            Text('Analytics', style: Theme.of(context).textTheme.titleSmall),
-            const SizedBox(height: 8),
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(12),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Wrap(
-                      spacing: 16,
-                      runSpacing: 8,
-                      children: [
-                        Text('Sessions: ${dashboard?.totalSessions ?? 0}'),
-                        Text(
-                          'Minutes: ${dashboard?.totalSpeakingMinutes ?? 0}',
-                        ),
-                      ],
-                    ),
-                    if (dashboard != null) ...[
-                      const SizedBox(height: 8),
+            Row(
+              children: [
+                CircleAvatar(
+                  radius: 22,
+                  backgroundColor: AppColors.secondary.withValues(alpha: 0.45),
+                  child: const Icon(
+                    Icons.person_outline,
+                    color: AppColors.primary,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
                       Text(
-                        'Focus: ${dashboard.suggestedFocus}',
-                        style: Theme.of(context).textTheme.bodySmall,
+                        learner?.name ?? 'Learner',
+                        style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.textPrimary,
+                            ),
+                      ),
+                      Text(
+                        _formatLevel(learner?.proficiencyLevel),
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                              color: AppColors.textSecondary,
+                            ),
                       ),
                     ],
-                  ],
+                  ),
                 ),
-              ),
+                IconButton(
+                  icon: const Icon(
+                    Icons.settings_outlined,
+                    color: AppColors.textPrimary,
+                  ),
+                  onPressed: () {
+                    Navigator.of(context).pop();
+                    Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => const ProfileSettingsScreen(),
+                      ),
+                    );
+                  },
+                ),
+              ],
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 12),
+            const Divider(color: AppColors.sand),
+            // const SizedBox(height: 12),
+            // Text('Analytics', style: Theme.of(context).textTheme.titleSmall),
+            // const SizedBox(height: 8),
+            // Card(
+            //   child: Padding(
+            //     padding: const EdgeInsets.all(12),
+            //     child: Column(
+            //       crossAxisAlignment: CrossAxisAlignment.start,
+            //       children: [
+            //         Wrap(
+            //           spacing: 16,
+            //           runSpacing: 8,
+            //           children: [
+            //             Text('Sessions: ${dashboard?.totalSessions ?? 0}'),
+            //             Text(
+            //               'Minutes: ${dashboard?.totalSpeakingMinutes ?? 0}',
+            //             ),
+            //           ],
+            //         ),
+            //         if (dashboard != null) ...[
+            //           const SizedBox(height: 8),
+            //           Text(
+            //             'Focus: ${dashboard.suggestedFocus}',
+            //             style: Theme.of(context).textTheme.bodySmall,
+            //           ),
+            //         ],
+            //       ],
+            //     ),
+            //   ),
+            // ),
+            const SizedBox(height: 20),
             Text(
-              'Previous Conversations',
+              'Recent conversations',
               style: Theme.of(context).textTheme.titleSmall,
             ),
             const SizedBox(height: 8),
@@ -131,109 +146,46 @@ class _ConversationDrawerState extends State<ConversationDrawer> {
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 8),
                 child: Text(
-                  'No previous conversations yet.',
+                  'No recent conversations yet.',
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
               )
             else
               ...completedSessions.map((session) {
-                final startedAt = session.startedAt.toLocal();
-                final localizations = MaterialLocalizations.of(context);
-                final isExpanded = _expandedSessionId == session.id;
-                final recap = appState.latestRecap?.sessionId == session.id
-                    ? appState.latestRecap
-                    : null;
-                return Card(
-                  child: Column(
-                    children: [
-                      ListTile(
-                        leading: const Icon(Icons.history),
-                        title: Text(
-                          'Conversation · '
-                          '${localizations.formatMediumDate(startedAt)}',
+                final title = (session.title?.trim().isNotEmpty ?? false)
+                    ? session.title!.trim()
+                    : 'Conversation';
+                return ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  dense: true,
+                  title: Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                          fontWeight: FontWeight.w500,
+                          color: AppColors.textPrimary,
                         ),
-                        subtitle: Text(
-                          isExpanded ? 'Hide recap' : 'Tap to view recap',
-                        ),
-                        trailing: Icon(
-                          isExpanded ? Icons.expand_less : Icons.expand_more,
-                        ),
-                        onTap: () => _toggleSession(appState, session.id),
-                      ),
-                      if (isExpanded)
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-                          child: _loadingSessionId == session.id
-                              ? const Center(
-                                  child: Padding(
-                                    padding: EdgeInsets.all(12),
-                                    child: CircularProgressIndicator(),
-                                  ),
-                                )
-                              : _recapError != null
-                              ? Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(_recapError!),
-                                    TextButton(
-                                      onPressed: () =>
-                                          _loadRecap(appState, session.id),
-                                      child: const Text('Retry'),
-                                    ),
-                                  ],
-                                )
-                              : recap == null
-                              ? const SizedBox.shrink()
-                              : Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      recap.summary,
-                                      style: Theme.of(context)
-                                          .textTheme
-                                          .bodyMedium,
-                                    ),
-                                    for (final strength in recap.strengths)
-                                      ListTile(
-                                        dense: true,
-                                        contentPadding: EdgeInsets.zero,
-                                        leading: const Icon(
-                                          Icons.check_circle_outline,
-                                          size: 20,
-                                        ),
-                                        title: Text(strength),
-                                      ),
-                                    for (final focus in recap.focusAreas)
-                                      ListTile(
-                                        dense: true,
-                                        contentPadding: EdgeInsets.zero,
-                                        leading: const Icon(
-                                          Icons.trending_up,
-                                          size: 20,
-                                        ),
-                                        title: Text(focus),
-                                      ),
-                                    Align(
-                                      alignment: Alignment.centerRight,
-                                      child: TextButton(
-                                        onPressed: () {
-                                          Navigator.of(context).pop();
-                                          Navigator.of(context).push(
-                                            MaterialPageRoute<void>(
-                                              builder: (_) => const RecapScreen(
-                                                isHistorical: true,
-                                              ),
-                                            ),
-                                          );
-                                        },
-                                        child: const Text('Open full recap'),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                        ),
-                    ],
                   ),
+                  subtitle: Text(
+                    _formatDateLabel(context, session.startedAt),
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: AppColors.textSecondary,
+                        ),
+                  ),
+                  trailing: const Icon(
+                    Icons.chevron_right,
+                    size: 20,
+                    color: AppColors.textTertiary,
+                  ),
+                  onTap: () {
+                    final navigator = Navigator.of(context);
+                    navigator.pop();
+                    appState.fetchSessionRecap(session.id);
+                    navigator.push(
+                      MaterialPageRoute(builder: (_) => const RecapScreen()),
+                    );
+                  },
                 );
               }),
           ],

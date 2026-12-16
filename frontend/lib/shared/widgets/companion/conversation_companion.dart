@@ -84,7 +84,7 @@ class _ConversationCompanionState extends State<ConversationCompanion>
       ConversationState.listening => const Duration(milliseconds: 250),
       ConversationState.thinking => const Duration(milliseconds: 300),
       ConversationState.speaking => const Duration(milliseconds: 250),
-      ConversationState.idle => const Duration(milliseconds: 400),
+      ConversationState.idle => const Duration(milliseconds: 500),
       ConversationState.paused ||
       ConversationState.disconnected =>
         const Duration(milliseconds: 300),
@@ -93,7 +93,7 @@ class _ConversationCompanionState extends State<ConversationCompanion>
 
   (double scale, double drift) _targetsFor(ConversationState state) {
     return switch (state) {
-      ConversationState.idle => (1.02, 0.25),
+      ConversationState.idle => (1.01, 0.15),
       ConversationState.listening => (1.045, 0.55),
       ConversationState.thinking => (1.025, 0.80),
       ConversationState.speaking => (1.06, 1.0),

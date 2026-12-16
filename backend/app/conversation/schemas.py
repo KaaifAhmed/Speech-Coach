@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field
 class ConversationSessionResponse(BaseModel):
     id: UUID
     learner_id: UUID = Field(alias="learnerId")
+    title: str | None = None
     started_at: datetime = Field(alias="startedAt")
     ended_at: datetime | None = Field(default=None, alias="endedAt")
     duration_seconds: int = Field(alias="durationSeconds")

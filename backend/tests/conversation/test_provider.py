@@ -15,6 +15,7 @@ from app.conversation.provider import (
     MockVoiceProvider,
     ReplyAndCoachingResult,
 )
+from app.conversation.schemas import Turn
 from app.profile.service import LearnerContext
 
 
@@ -320,6 +321,47 @@ def test_persistent_live_conversation_reports_clean_disconnect(monkeypatch):
 
     asyncio.run(run_turn())
     assert capture["client_closed"]
+
+
+def test_cloud_nudge_asks_llm_for_gentle_follow_up_and_synthesizes_it(monkeypatch):
+    provider, _, _ = _create_provider(monkeypatch, _server_response())
+    captured = {}
+
+    class _NudgeLlm:
+        def with_structured_output(self, output_type):
+            assert output_type.__name__ == "_NudgeOutput"
+            return self
+
+        async def ainvoke(self, messages):
+            captured["messages"] = messages
+            return SimpleNamespace(message="Would you like to tell me more?")
+
+    async def synthesize_speech(text, avatar_id):
+        captured["speech"] = (text, avatar_id)
+        return b"spoken nudge"
+
+    provider._llm = _NudgeLlm()
+    monkeypatch.setattr(provider, "synthesize_speech", synthesize_speech)
+    history = [Turn(role="ai", text="What kind of music do you enjoy?")]
+
+    text, audio = asyncio.run(provider.nudge_user(history, _learner_context()))
+
+    assert text == "Would you like to tell me more?"
+    assert audio == b"spoken nudge"
+    assert "What kind of music do you enjoy?" in captured["messages"][1].content
+    assert "without mentioning" in captured["messages"][0].content
+    assert captured["speech"] == (text, _learner_context().selected_avatar_id)
+
+
+def test_mock_nudge_returns_gentle_text_and_synthesized_audio():
+    text, audio = asyncio.run(
+        MockVoiceProvider().nudge_user([], _learner_context())
+    )
+
+    assert text == "Whenever you're ready, I'd love to hear what you think."
+    with wave.open(io.BytesIO(audio), "rb") as wav:
+        assert wav.getframerate() == 24000
+        assert wav.getnframes() > 0
 
 
 def test_mock_speech_synthesis_returns_wav_audio():

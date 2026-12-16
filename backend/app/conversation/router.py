@@ -233,6 +233,46 @@ async def conversation_websocket(
                 turns = [Turn.model_validate(t) for t in raw_turns]
                 ephemeral_session_manager.resync_context(session.id, turns)
 
+            elif msg_type == "nudge_user":
+                try:
+                    nudge_text, nudge_audio = await provider.nudge_user(
+                        in_memory_history=state.history,
+                        learner_context=learner_ctx,
+                    )
+                    if not nudge_text.strip() or not nudge_audio:
+                        raise RuntimeError(
+                            "Voice provider returned an empty conversation nudge."
+                        )
+                except Exception:
+                    logger.exception("Could not generate conversation nudge")
+                    await websocket.send_json(
+                        {
+                            "type": "error",
+                            "code": "NUDGE_FAILED",
+                            "recoverable": True,
+                            "message": "Could not generate a conversation nudge.",
+                        }
+                    )
+                    continue
+
+                ephemeral_session_manager.append_turn(session.id, "ai", nudge_text)
+                db.add(
+                    ConversationTurn(
+                        session_id=session.id,
+                        role="ai",
+                        text=nudge_text,
+                    )
+                )
+                db.commit()
+                await websocket.send_json(
+                    {
+                        "type": "ai_response",
+                        "text": nudge_text,
+                        "audioBase64": base64.b64encode(nudge_audio).decode("ascii"),
+                        "isNudge": True,
+                    }
+                )
+
             elif msg_type == "turn_end":
                 live_recovery_attempted = False
                 turn_result = None

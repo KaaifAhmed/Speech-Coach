@@ -120,6 +120,7 @@ def get_learner_context(db: Session, learner_id: UUID) -> LearnerContext:
             proficiency_level=learner.proficiency_level,
             interests=list(learner.interests or []),
             feedback_preference=learner.feedback_preference,
+            selected_avatar_id=learner.selected_avatar_id,
         )
     return LearnerContext(
         learner_id=learner_id,

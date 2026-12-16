@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+
 import 'core/network/api_client.dart';
+import 'core/navigation/app_route_observer.dart';
 import 'core/theme/app_theme.dart';
 import 'services/auth_storage.dart';
 import 'state/app_state.dart';
@@ -12,10 +14,7 @@ void main() {
   final apiClient = ApiClient(authStorage: authStorage);
   runApp(
     ChangeNotifierProvider(
-      create: (_) => AppState(
-        apiClient: apiClient,
-        authStorage: authStorage,
-      ),
+      create: (_) => AppState(apiClient: apiClient, authStorage: authStorage),
       child: const SpeechCoachApp(),
     ),
   );
@@ -29,6 +28,7 @@ class SpeechCoachApp extends StatelessWidget {
     return MaterialApp(
       title: 'TalkingBud',
       theme: AppTheme.lightTheme,
+      navigatorObservers: [appRouteObserver],
       home: const _LaunchGate(),
     );
   }

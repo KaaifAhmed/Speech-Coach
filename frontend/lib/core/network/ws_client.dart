@@ -1,7 +1,9 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
+
 import 'package:web_socket_channel/web_socket_channel.dart';
+
 import '../config/api_config.dart';
 
 /// WebSocket client for live conversation audio/control frames.
@@ -55,21 +57,19 @@ class WsClient {
   }
 
   void sendAudioChunk(Uint8List bytes) {
-    sendJson({
-      'type': 'audio_chunk',
-      'data': base64Encode(bytes),
-    });
+    sendJson({'type': 'audio_chunk', 'data': base64Encode(bytes)});
   }
 
   void sendTurnEnd() {
     sendJson({'type': 'turn_end'});
   }
 
+  void sendUserNudge() {
+    sendJson({'type': 'nudge_user', 'text': 'nudge the user'});
+  }
+
   void sendResyncContext(List<Map<String, String>> turnHistory) {
-    sendJson({
-      'type': 'resync_context',
-      'recentTurns': turnHistory,
-    });
+    sendJson({'type': 'resync_context', 'recentTurns': turnHistory});
   }
 
   Future<void> disconnect() async {

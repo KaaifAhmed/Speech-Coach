@@ -214,3 +214,41 @@ def test_websocket_turn_and_ephemeral_cleanup():
         end_res = client.post(f"/api/sessions/{session_id}/end", headers=headers)
         assert end_res.status_code == 200
         assert UUID(session_id) not in ephemeral_session_manager._sessions
+
+
+def test_websocket_nudge_returns_spoken_nudge_and_persists_it():
+    learner_id = str(uuid4())
+    token = jwt.encode({"sub": learner_id}, settings.jwt_secret, algorithm=settings.jwt_algorithm)
+    headers = {"Authorization": f"Bearer {token}"}
+
+    with TestClient(app) as client:
+        response = client.post(
+            "/api/sessions",
+            json={"topicOrScenario": "Open conversation"},
+            headers=headers,
+        )
+        assert response.status_code == 201, response.text
+        session_id = response.json()["id"]
+
+        with client.websocket_connect(
+            f"/ws/sessions/{session_id}",
+            headers=headers,
+        ) as websocket:
+            websocket.send_json(
+                {"type": "nudge_user", "text": "nudge the user"}
+            )
+            nudge = websocket.receive_json()
+
+        assert nudge["type"] == "ai_response"
+        assert nudge["isNudge"] is True
+        assert nudge["text"] == (
+            "Whenever you're ready, I'd love to hear what you think."
+        )
+        assert base64.b64decode(nudge["audioBase64"]).startswith(b"RIFF")
+
+        turns = client.get(
+            f"/api/sessions/{session_id}/turns",
+            headers=headers,
+        )
+        assert turns.status_code == 200
+        assert turns.json()[-1]["text"] == nudge["text"]

@@ -48,32 +48,11 @@ class AiAvatarWidget extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final config = avatars[avatarId] ?? avatars['avatar_1']!;
-    final statusLabel = switch (avatarState) {
-      AvatarState.idle => '${config.name} is ready',
-      AvatarState.greeting => '${config.name} is greeting you...',
-      AvatarState.listening => '${config.name} is listening...',
-      AvatarState.processing => '${config.name} is thinking...',
-      AvatarState.speaking => '${config.name} is speaking...',
-    };
-
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        ConversationCompanion(
-          state: _mapState(avatarState),
-          audioLevel: audioLevel,
-          size: 180,
-          personality: CompanionPersonality.forAvatar(avatarId),
-        ),
-        const SizedBox(height: 12),
-        Text(
-          statusLabel,
-          style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                color: Theme.of(context).colorScheme.onSurfaceVariant,
-              ),
-        ),
-      ],
+    return ConversationCompanion(
+      state: _mapState(avatarState),
+      audioLevel: audioLevel,
+      size: 220,
+      personality: CompanionPersonality.forAvatar(avatarId),
     );
   }
 }

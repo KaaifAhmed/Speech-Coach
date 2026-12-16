@@ -79,6 +79,7 @@ class AppState extends ChangeNotifier {
   }
 
   String get selectedAvatarId => learner?.selectedAvatarId ?? 'avatar_1';
+  ValueListenable<double> get audioLevel => _audio.audioLevel;
 
   CoachingMoment? get activeUnacknowledgedCoaching {
     final moments = activeSession?.coachingMoments;
@@ -352,6 +353,34 @@ class AppState extends ChangeNotifier {
     }
   }
 
+  void nudgeUser() {
+    final session = activeSession;
+    if (session == null ||
+        session.connectionStatus != ConnectionStatus.connected ||
+        session.isUserSpeaking ||
+        session.isAiSpeaking ||
+        isStartingUserTurn ||
+        isSendingAttachedAudio ||
+        !_ws.isConnected) {
+      return;
+    }
+    activeSession = session.copyWith(
+      isAiSpeaking: true,
+      avatarState: AvatarState.processing,
+    );
+    notifyListeners();
+    try {
+      _ws.sendUserNudge();
+    } catch (e) {
+      activeSession = activeSession?.copyWith(
+        isAiSpeaking: false,
+        avatarState: AvatarState.idle,
+      );
+      errorMessage = 'Could not request a conversation nudge: $e';
+      notifyListeners();
+    }
+  }
+
   Future<void> endUserTurn() async {
     final session = activeSession;
     if (session == null || !session.isUserSpeaking) return;
@@ -461,6 +490,7 @@ class AppState extends ChangeNotifier {
           )
           .toList();
       await fetchDashboard();
+      await fetchSessions();
       return recap;
     } finally {
       _setLoading(false);

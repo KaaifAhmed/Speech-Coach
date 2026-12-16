@@ -136,6 +136,14 @@ async def end_session(db: Session, session_id: UUID, learner_id: UUID) -> Conver
     session.ended_at = now
     session.duration_seconds = max(0, int((now - started_at).total_seconds()))
     session.status = "completed"
+    if not session.title:
+        learner_turns = [t.text.strip() for t in session.turns if t.role == "learner" and t.text.strip()]
+        if learner_turns:
+            words = learner_turns[0].split()
+            snippet = " ".join(words[:6])
+            session.title = f"{snippet}..." if len(words) > 6 else snippet
+        else:
+            session.title = f"Conversation ({started_at.strftime('%b %d')})"
 
     moments = list(session.coaching_moments)
     improvements = [m.guidance_summary for m in moments[:3]]
