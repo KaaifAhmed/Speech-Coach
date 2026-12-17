@@ -8,7 +8,6 @@ from websockets.exceptions import ConnectionClosed
 
 from app.auth import get_current_learner_id, get_ws_learner_id
 from app.conversation import service
-from app.conversation.audio_debug import save_debug_audio_dump
 from app.conversation.coaching_filter import should_deliver_coaching
 from app.conversation.models import CoachingMoment, ConversationTurn
 from app.conversation.provider import (
@@ -234,6 +233,9 @@ async def conversation_websocket(
                 ephemeral_session_manager.resync_context(session.id, turns)
 
             elif msg_type == "nudge_user":
+                if live_conversation is not None:
+                    await live_conversation.close()
+                    live_conversation = None
                 try:
                     nudge_text, nudge_audio = await provider.nudge_user(
                         in_memory_history=state.history,
@@ -300,21 +302,6 @@ async def conversation_websocket(
                         live_conversation = None
                         await websocket.send_json({"type": "ai_audio_reset"})
                     else:
-                        if response_pcm:
-                            try:
-                                dump_path = await save_debug_audio_dump(
-                                    session.id,
-                                    pcm_to_wav(bytes(response_pcm)),
-                                    "live-response",
-                                )
-                                logger.info(
-                                    "Saved Gemini Live response audio to %s",
-                                    dump_path,
-                                )
-                            except OSError:
-                                logger.exception(
-                                    "Could not save Gemini Live response audio dump"
-                                )
                         ephemeral_session_manager.pop_audio_buffer(session.id)
                         stt_result = TranscriptionResult(
                             text="".join(input_transcription).strip(),
@@ -344,24 +331,6 @@ async def conversation_websocket(
                         continue
                     stt_result = turn_result.transcription
                     ai_result = turn_result.response
-                    if (
-                        isinstance(provider, CloudVoiceProvider)
-                        and turn_result.audio_bytes
-                    ):
-                        try:
-                            dump_path = await save_debug_audio_dump(
-                                session.id,
-                                turn_result.audio_bytes,
-                                "retry-response",
-                            )
-                            logger.info(
-                                "Saved Gemini Live retry audio to %s",
-                                dump_path,
-                            )
-                        except OSError:
-                            logger.exception(
-                                "Could not save Gemini Live retry audio dump"
-                            )
 
                 if not stt_result.text:
                     await websocket.send_json(

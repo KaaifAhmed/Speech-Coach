@@ -7,7 +7,6 @@ from fastapi import HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.conversation.audio_debug import save_debug_audio_dump
 from app.conversation.models import CoachingMoment, ConversationRecap, ConversationSession, ConversationTurn
 from app.conversation.provider import (
     CloudVoiceProvider,

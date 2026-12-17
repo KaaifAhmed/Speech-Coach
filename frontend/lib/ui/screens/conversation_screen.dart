@@ -26,7 +26,7 @@ class ConversationScreen extends StatefulWidget {
 
 class _ConversationScreenState extends State<ConversationScreen>
     with RouteAware {
-  static const _idleNudgeDelay = Duration(seconds: 30);
+  static const _idleNudgeDelay = Duration(seconds: 45);
 
   AppState? _observedAppState;
   ModalRoute<dynamic>? _observedRoute;
@@ -135,7 +135,7 @@ class _ConversationScreenState extends State<ConversationScreen>
           currentAppState.isSendingAttachedAudio) {
         return;
       }
-      // _hasNudgedDuringIdle = true;
+      _hasNudgedDuringIdle = true;
       currentAppState.nudgeUser();
     });
   }

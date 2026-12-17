@@ -6,7 +6,7 @@ plugins {
 
 android {
     namespace = "com.speechcoach.speech_coach"
-    compileSdk = flutter.compileSdkVersion
+    compileSdk = 37
     ndkVersion = flutter.ndkVersion
 
     compileOptions {

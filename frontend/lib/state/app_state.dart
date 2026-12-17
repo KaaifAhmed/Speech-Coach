@@ -599,15 +599,30 @@ class AppState extends ChangeNotifier {
       case 'ai_audio_chunk':
         final pcmB64 = event['pcmBase64']?.toString() ?? '';
         if (pcmB64.isEmpty) return;
-        _streamedAiAudio.add(base64Decode(pcmB64));
+        final chunk = base64Decode(pcmB64);
+        _streamedAiAudio.add(chunk);
+        unawaited(
+          _audio.appendLivePcmChunk(
+            chunk,
+            onPlaybackStarted: () {
+              if (activeSession?.sessionId != session.sessionId) return;
+              activeSession = activeSession?.copyWith(
+                isAiSpeaking: true,
+                avatarState: AvatarState.speaking,
+              );
+              notifyListeners();
+            },
+          ),
+        );
         activeSession = session.copyWith(
           isAiSpeaking: true,
-          avatarState: AvatarState.processing,
+          avatarState: AvatarState.speaking,
         );
         notifyListeners();
         break;
       case 'ai_audio_reset':
         _streamedAiAudio.clear();
+        _audio.resetLivePcmStream();
         unawaited(_audio.stopPlayback());
         activeSession = session.copyWith(
           isAiSpeaking: true,
