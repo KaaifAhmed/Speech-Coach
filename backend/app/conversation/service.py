@@ -61,7 +61,6 @@ async def start_session(
     learner_ctx = get_learner_context(db, learner_id)
     provider = get_voice_provider()
     live_conversation = None
-    persisted = False
     try:
         if isinstance(provider, CloudVoiceProvider):
             live_conversation = await provider.open_live_conversation(learner_ctx, [])
@@ -91,15 +90,9 @@ async def start_session(
 
         ephemeral_session_manager.get_or_create(session.id)
         ephemeral_session_manager.append_turn(session.id, "ai", greeting_text)
-        if live_conversation is not None:
-            ephemeral_session_manager.set_live_conversation(
-                session.id,
-                live_conversation,
-            )
-        persisted = True
         return session, greeting_text, greeting_audio_b64
     finally:
-        if live_conversation is not None and not persisted:
+        if live_conversation is not None:
             await live_conversation.close()
 
 
@@ -117,12 +110,6 @@ def get_owned_session(db: Session, session_id: UUID, learner_id: UUID) -> Conver
 async def end_session(db: Session, session_id: UUID, learner_id: UUID) -> ConversationRecap:
     """End an active session, generate ConversationRecap, discard ephemeral state, and notify Profile."""
     session = get_owned_session(db, session_id, learner_id)
-    pending_live_conversation = ephemeral_session_manager.take_live_conversation(
-        session.id
-    )
-    if pending_live_conversation is not None:
-        await pending_live_conversation.close()
-
     if session.status == "completed" and session.recap is not None:
         ephemeral_session_manager.discard_session(session.id)
         return session.recap

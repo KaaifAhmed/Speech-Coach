@@ -137,18 +137,7 @@ async def conversation_websocket(
     provider = get_voice_provider()
     learner_ctx = get_learner_context(db, learner_id)
     state = ephemeral_session_manager.get_or_create(session.id)
-    live_conversation = ephemeral_session_manager.take_live_conversation(session.id)
-    if live_conversation is not None and live_conversation.is_closed:
-        await live_conversation.close()
-        live_conversation = None
-    if live_conversation is None and isinstance(provider, CloudVoiceProvider):
-        try:
-            live_conversation = await provider.open_live_conversation(
-                learner_ctx,
-                state.history,
-            )
-        except (ConnectionClosed, ConnectionError, TimeoutError) as exc:
-            logger.warning("Could not open Gemini Live conversation: %s", exc)
+    live_conversation = None
     live_recovery_attempted = False
 
     try:
@@ -208,24 +197,33 @@ async def conversation_websocket(
                     and not live_recovery_attempted
                 ):
                     live_recovery_attempted = True
-                    try:
-                        live_conversation = await _open_live_for_buffered_audio(
-                            provider,
-                            learner_ctx,
-                            state.history,
-                            bytes(state.audio_buffer),
-                        )
-                    except (
-                        ConnectionClosed,
-                        ConnectionError,
-                        TimeoutError,
-                        GeminiLiveConnectionClosedError,
-                    ) as recovery_exc:
-                        logger.warning(
-                            "Could not restore Gemini Live; the buffered turn will "
-                            "use the fallback: %s",
-                            recovery_exc,
-                        )
+                    for attempt in range(2):
+                        try:
+                            live_conversation = await _open_live_for_buffered_audio(
+                                provider,
+                                learner_ctx,
+                                state.history,
+                                bytes(state.audio_buffer),
+                            )
+                            break
+                        except (
+                            ConnectionClosed,
+                            ConnectionError,
+                            TimeoutError,
+                            GeminiLiveConnectionClosedError,
+                        ) as recovery_exc:
+                            if attempt == 0:
+                                logger.warning(
+                                    "Could not open Gemini Live; retrying the "
+                                    "buffered turn: %s",
+                                    recovery_exc,
+                                )
+                            else:
+                                logger.warning(
+                                    "Could not restore Gemini Live; the buffered "
+                                    "turn will use the fallback: %s",
+                                    recovery_exc,
+                                )
 
             elif msg_type == "resync_context":
                 raw_turns = message.get("recentTurns", [])
@@ -278,6 +276,7 @@ async def conversation_websocket(
             elif msg_type == "turn_end":
                 live_recovery_attempted = False
                 turn_result = None
+                live_turn_completed = False
                 if live_conversation is not None:
                     input_transcription: list[str] = []
                     output_transcription: list[str] = []
@@ -309,8 +308,11 @@ async def conversation_websocket(
                         )
                         reply_text = "".join(output_transcription).strip()
                         ai_result = ReplyAndCoachingResult(reply_text=reply_text)
+                        live_turn_completed = True
+                        await live_conversation.close()
+                        live_conversation = None
 
-                if live_conversation is None:
+                if not live_turn_completed:
                     audio_bytes = ephemeral_session_manager.pop_audio_buffer(session.id)
                     try:
                         turn_result = await provider.respond_to_audio(
@@ -343,7 +345,7 @@ async def conversation_websocket(
                     )
                     continue
 
-                if live_conversation is None:
+                if not live_turn_completed:
                     await websocket.send_json(
                         {"type": "user_transcript", "text": stt_result.text}
                     )
@@ -354,7 +356,7 @@ async def conversation_websocket(
                 db.add(ConversationTurn(session_id=session.id, role="ai", text=ai_result.reply_text))
                 db.commit()
 
-                if live_conversation is not None:
+                if live_turn_completed:
                     await websocket.send_json(
                         {"type": "user_transcript", "text": stt_result.text}
                     )
@@ -422,17 +424,6 @@ async def conversation_websocket(
                             "moment": moment_payload,
                         }
                     )
-                if live_conversation is None and isinstance(provider, CloudVoiceProvider):
-                    try:
-                        live_conversation = await provider.open_live_conversation(
-                            learner_ctx,
-                            state.history,
-                        )
-                    except (ConnectionClosed, ConnectionError, TimeoutError) as exc:
-                        logger.warning(
-                            "Could not reopen Gemini Live conversation: %s",
-                            exc,
-                        )
             else:
                 await websocket.send_json(
                     {

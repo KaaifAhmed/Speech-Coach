@@ -42,17 +42,17 @@ COMPANION_PERSONAS: dict[str, CompanionPersona] = {
     "avatar_1": CompanionPersona(
         name="Alex",
         tone_instruction="You are Alex, a friendly, curious, and approachable English speaking partner.",
-        google_persona_name="Umbriel"
+        google_persona_name="Puck"
     ),
     "avatar_2": CompanionPersona(
         name="Emma",
         tone_instruction="You are Emma, a warm, supportive, and encouraging English speaking partner.",
-        google_persona_name="Sulafat"
+        google_persona_name="Leda"
     ),
     "avatar_3": CompanionPersona(
         name="Jordan",
         tone_instruction="You are Jordan, a thoughtful, composed, and articulate English speaking partner.",
-        google_persona_name="Iapetus"
+        google_persona_name="Enceladus"
     ),
 }
 
@@ -426,14 +426,14 @@ class CloudVoiceProvider(VoiceConversationProvider):
         )
         config = types.LiveConnectConfig(
             response_modalities=[types.Modality.AUDIO],
-            # speech_config=types.SpeechConfig(
-            #     voice_config=types.VoiceConfig(
-            #         prebuilt_voice_config=types.PrebuiltVoiceConfig(
-            #             voice_name=ai_avatar.google_persona_name
-            #         )
-            #     ),
-            #     language_code="en-US",  # Optional: e.g., "en-US", "en-GB", "en-AU", "en-IN"
-            # ),
+            speech_config=types.SpeechConfig(
+                voice_config=types.VoiceConfig(
+                    prebuilt_voice_config=types.PrebuiltVoiceConfig(
+                        # voice_name="Algenib"
+                        voice_name=ai_avatar.google_persona_name
+                    )
+                ),
+            ),
             system_instruction=(
                 "You are TalkingBud, a friendly English conversation partner. "
                 f"The learner is {learner_context.name}, level "
@@ -446,8 +446,8 @@ class CloudVoiceProvider(VoiceConversationProvider):
             input_audio_transcription=types.AudioTranscriptionConfig(),
             output_audio_transcription=types.AudioTranscriptionConfig(),
         )
-        print(learner_context.selected_avatar_id)
-        print(ai_avatar)
+        # print(learner_context.selected_avatar_id)
+        # print(ai_avatar)
         context_manager = client.aio.live.connect(
             model=settings.gemini_live_model,
             config=config,
@@ -689,15 +689,14 @@ class CloudVoiceProvider(VoiceConversationProvider):
         try:
             config = types.LiveConnectConfig(
                 response_modalities=[types.Modality.AUDIO],
-                # speech_config=types.SpeechConfig(
-                #     voice_config=types.VoiceConfig(
-                #         prebuilt_voice_config=types.PrebuiltVoiceConfig(
-                #             voice_name=ai_avatar.google_persona_name
-                #         )
-                #     ),
-                #     language_code="en-US",
-                # ),
-                system_instruction=system_instruction,
+                speech_config=types.SpeechConfig(
+                    voice_config=types.VoiceConfig(
+                        prebuilt_voice_config=types.PrebuiltVoiceConfig(
+                            voice_name=ai_avatar.google_persona_name
+                        )
+                    )
+                ),
+                system_instruction=f"{system_instruction}\n\n{ai_avatar.tone_instruction}".strip(),
                 input_audio_transcription=types.AudioTranscriptionConfig(),
                 output_audio_transcription=types.AudioTranscriptionConfig(),
             )

@@ -65,7 +65,7 @@ class _VoiceWaveformState extends State<VoiceWaveform>
   double _targetEnergy(ConversationState state) {
     return switch (state) {
       ConversationState.speaking => 1.0,
-      ConversationState.listening => 0.35,
+      ConversationState.listening => 0.25,
       ConversationState.idle ||
       ConversationState.thinking ||
       ConversationState.paused ||

@@ -1,11 +1,13 @@
 import asyncio
 import base64
+from types import SimpleNamespace
 from uuid import UUID, uuid4
 
 import jwt
 from fastapi.testclient import TestClient
 
 from app.config import settings
+from app.conversation import service as conversation_service
 from app.conversation.provider import (
     CloudVoiceProvider,
     GeminiLiveConnectionClosedError,
@@ -162,6 +164,105 @@ def test_websocket_recovers_closed_live_connection_and_replays_turn(monkeypatch)
 
     assert open_calls == 2
     assert bytes(recovered_conversation.received_audio) == audio
+
+
+def test_websocket_reopens_live_connection_for_each_turn(monkeypatch):
+    opened_histories = []
+    closed_connections = []
+
+    class _LiveConversation:
+        def __init__(self, turn_number):
+            self.turn_number = turn_number
+
+        async def send_audio_chunk(self, chunk):
+            pass
+
+        async def generate_text_response(self, text):
+            return SimpleNamespace(
+                output_text="Welcome, Sam!",
+                audio_data=b"\x00\x00" * 8,
+            )
+
+        async def finish_audio_turn(self):
+            yield LiveTurnUpdate(
+                input_transcription=f"hello {self.turn_number}",
+                output_transcription=f"response {self.turn_number}",
+                turn_complete=True,
+            )
+
+        async def close(self):
+            closed_connections.append(self.turn_number)
+
+    monkeypatch.setattr(
+        "app.conversation.provider.init_chat_model",
+        lambda **kwargs: object(),
+    )
+    provider = CloudVoiceProvider()
+
+    async def open_live_conversation(learner_context, history):
+        turn_number = len(opened_histories)
+        opened_histories.append(list(history))
+        return _LiveConversation(turn_number)
+
+    async def generate_reply_and_coaching(**kwargs):
+        return ReplyAndCoachingResult(reply_text="unused")
+
+    monkeypatch.setattr(provider, "open_live_conversation", open_live_conversation)
+    monkeypatch.setattr(
+        provider,
+        "generate_reply_and_coaching",
+        generate_reply_and_coaching,
+    )
+    monkeypatch.setattr(conversation_service, "get_voice_provider", lambda: provider)
+    monkeypatch.setattr(conversation_router, "get_voice_provider", lambda: provider)
+
+    learner_id = str(uuid4())
+    token = jwt.encode(
+        {"sub": learner_id},
+        settings.jwt_secret,
+        algorithm=settings.jwt_algorithm,
+    )
+    headers = {"Authorization": f"Bearer {token}"}
+    audio = base64.b64encode(b"\x01\x00" * 8).decode("ascii")
+
+    with TestClient(app) as client:
+        response = client.post(
+            "/api/sessions",
+            json={"topicOrScenario": "Travel"},
+            headers=headers,
+        )
+        assert response.status_code == 201
+        session_id = response.json()["id"]
+        assert opened_histories == [[]]
+        assert closed_connections == [0]
+
+        with client.websocket_connect(
+            f"/ws/sessions/{session_id}",
+            headers=headers,
+        ) as websocket:
+            for turn_number in (1, 2):
+                websocket.send_json({"type": "audio_chunk", "data": audio})
+                websocket.send_json({"type": "turn_end"})
+
+                transcript = websocket.receive_json()
+                assert transcript == {
+                    "type": "user_transcript",
+                    "text": f"hello {turn_number}",
+                }
+                ai_response = websocket.receive_json()
+                assert ai_response == {
+                    "type": "ai_response",
+                    "text": f"response {turn_number}",
+                    "audioStreamComplete": True,
+                }
+
+    assert closed_connections == [0, 1, 2]
+    assert len(opened_histories) == 3
+    assert [turn.text for turn in opened_histories[1]] == ["Welcome, Sam!"]
+    assert [turn.text for turn in opened_histories[2][-2:]] == [
+        "hello 1",
+        "response 1",
+    ]
 
 
 def test_websocket_turn_and_ephemeral_cleanup():
