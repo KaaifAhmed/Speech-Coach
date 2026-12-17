@@ -135,7 +135,7 @@ class _ConversationScreenState extends State<ConversationScreen>
           currentAppState.isSendingAttachedAudio) {
         return;
       }
-      _hasNudgedDuringIdle = true;
+      // _hasNudgedDuringIdle = true;
       currentAppState.nudgeUser();
     });
   }

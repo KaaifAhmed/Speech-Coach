@@ -44,7 +44,7 @@ class CoachingOverlay extends StatelessWidget {
               padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
               child: ConstrainedBox(
                 constraints: BoxConstraints(
-                  maxHeight: MediaQuery.sizeOf(context).height * 0.40,
+                  maxHeight: MediaQuery.sizeOf(context).height * 0.26,
                 ),
                 child: SingleChildScrollView(
                   child: CoachingCard(

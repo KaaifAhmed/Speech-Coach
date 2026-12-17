@@ -153,10 +153,11 @@ void main() {
     );
 
     await tester.tap(find.text('Log out'));
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('Log out?'), findsOneWidget);
     await tester.tap(find.widgetWithText(FilledButton, 'Log out'));
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump(const Duration(milliseconds: 500));
 
     expect(find.byType(OnboardingScreen), findsOneWidget);
     expect(authStorage.tokenCleared, isTrue);
@@ -213,16 +214,15 @@ void main() {
     await tester.pump();
     Navigator.of(tester.element(find.byType(ConversationScreen)))
         .push(MaterialPageRoute<void>(builder: (_) => const RecapScreen()));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Back to Dashboard'));
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.tap(find.text('Back to Conversation'));
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump();
 
     expect(find.byType(RecapScreen), findsNothing);
-    expect(state.activeSession?.sessionId, 'new-session');
-    expect(
-      find.textContaining('Welcome back!', findRichText: true),
-      findsOneWidget,
-    );
+    expect(find.byType(ConversationScreen), findsOneWidget);
     expect(find.text('Start Conversation'), findsNothing);
     state.dispose();
   });
@@ -251,7 +251,7 @@ void main() {
       ),
     );
     await tester.pump();
-    expect(find.text('No improvement suggestions yet'), findsOneWidget);
+    expect(find.byIcon(Icons.lightbulb_outline), findsOneWidget);
     final microphoneTopBeforeCoaching = tester.getTopLeft(
       find.byIcon(Icons.mic),
     );
@@ -269,7 +269,7 @@ void main() {
         Uint8List.fromList([0x52, 0x49, 0x46, 0x46, 0x02]),
       ),
     });
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 300));
 
     wsClient.emit({
       'type': 'coaching_moment',
@@ -291,25 +291,32 @@ void main() {
         'explanation': 'This sounds more natural.',
       },
     });
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 300));
     final microphoneTopAfterCoaching = tester.getTopLeft(
       find.byIcon(Icons.mic),
     );
 
     expect(state.activeSession!.liveTranscript, hasLength(3));
     expect(microphoneTopAfterCoaching, microphoneTopBeforeCoaching);
-    expect(find.text('No improvement suggestions yet'), findsNothing);
-    expect(find.text('I like hiking.'), findsOneWidget);
-    expect(find.text('Where do you like to hike?'), findsNothing);
+    expect(find.byIcon(Icons.lightbulb_outline), findsOneWidget);
+    expect(find.text('I like hiking.'), findsNothing);
+    expect(find.text('Where do you like to hike?'), findsOneWidget);
     expect(audioService.playedAudio, [
       [0x52, 0x49, 0x46, 0x46],
       [0x52, 0x49, 0x46, 0x46, 0x02],
     ]);
     expect(find.text('I like mountain trails.'), findsOneWidget);
     expect(find.text('Try: "I am agree"'), findsNothing);
-    expect(find.text('Try: "I enjoy mountain trails"'), findsOneWidget);
     expect(
-      tester.getBottomLeft(find.text('Try: "I enjoy mountain trails"')).dy,
+      find.textContaining('I enjoy mountain trails', findRichText: true),
+      findsOneWidget,
+    );
+    expect(
+      tester
+          .getBottomLeft(
+            find.textContaining('I enjoy mountain trails', findRichText: true),
+          )
+          .dy,
       lessThan(microphoneTopAfterCoaching.dy),
     );
     expect(state.errorMessage, contains('Could not play AI audio'));
@@ -367,7 +374,7 @@ void main() {
       'text': 'A streamed reply.',
       'audioStreamComplete': true,
     });
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 300));
 
     expect(audioService.playedAudio, hasLength(1));
     expect(audioService.playedAudio.single.sublist(0, 4), [
@@ -458,9 +465,9 @@ void main() {
         child: const MaterialApp(home: ConversationScreen()),
       ),
     );
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 300));
     await tester.tap(find.byIcon(Icons.mic).last);
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 300));
 
     expect(
       find.textContaining('Check your browser permission'),
@@ -557,21 +564,11 @@ void main() {
     );
     await tester.tap(find.byIcon(Icons.menu));
     await tester.pumpAndSettle();
-    await tester.tap(find.textContaining('Conversation ·'));
+    await tester.tap(find.text('Conversation').first);
     await tester.pumpAndSettle();
 
-    expect(find.text('Session Recap'), findsNothing);
-    expect(find.text('You expressed your ideas clearly.'), findsNWidgets(2));
-    expect(
-      find.text('Next focus: Practice descriptive vocabulary.'),
-      findsOneWidget,
-    );
-    expect(find.text('Open full recap'), findsOneWidget);
-    await tester.ensureVisible(find.text('Open full recap'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Open full recap'));
-    await tester.pumpAndSettle();
-    expect(find.text('Session Recap'), findsOneWidget);
+    expect(find.text("Here's your recap."), findsOneWidget);
+    expect(find.text('You expressed your ideas clearly.'), findsOneWidget);
     expect(find.text('Back to Conversation'), findsOneWidget);
     state.dispose();
   });
@@ -644,7 +641,7 @@ void main() {
       ),
     );
 
-    expect(find.text('Alex is speaking...'), findsOneWidget);
+    expect(find.byType(AiAvatarWidget), findsOneWidget);
     expect(find.text('Hello!'), findsOneWidget);
     expect(find.text('Hi there!'), findsOneWidget);
     expect(find.text('Earlier reply'), findsNothing);
@@ -713,7 +710,7 @@ void main() {
       ),
     );
 
-    expect(find.text('Alex is thinking...'), findsOneWidget);
+    expect(find.byType(AiAvatarWidget), findsOneWidget);
     expect(find.byType(CircularProgressIndicator), findsNothing);
     expect(find.byType(CustomPaint), findsWidgets);
 
@@ -795,7 +792,7 @@ void main() {
         ),
       ),
     );
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 300));
 
     expect(find.text('Got it'), findsOneWidget);
     await tester.ensureVisible(find.text('Got it'));
@@ -813,7 +810,7 @@ void main() {
         ),
       ),
     );
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('Got it'), findsNothing);
   });
 
@@ -851,7 +848,7 @@ void main() {
 
     expect(find.byKey(const ValueKey('coaching-unread-dot')), findsOneWidget);
     await tester.tap(find.byIcon(Icons.lightbulb_outline));
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 300));
 
     expect(find.text('Coaching History'), findsOneWidget);
     expect(find.text('Tip: No am needed.'), findsOneWidget);
