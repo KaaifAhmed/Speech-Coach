@@ -626,7 +626,8 @@ class CloudVoiceProvider(VoiceConversationProvider):
             f"feedbackPreference={learner_context.feedback_preference}.\n"
             f"Latest utterance sttConfidence={stt_confidence:.2f}.\n"
             "Respond naturally to the meaning first, then optionally provide at most one "
-            "gentle candidateCoaching item."
+            "gentle candidateCoaching item. Avoid providing any coaching if you aren't sure about "
+            "what the user said, or the rule. Coach only according to the learner's level."
         )
         messages: list[SystemMessage | HumanMessage | AIMessage] = [
             SystemMessage(content=system_prompt)
